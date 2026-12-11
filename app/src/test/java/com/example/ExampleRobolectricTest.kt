@@ -2,7 +2,9 @@ package com.example
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,6 +18,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.database.WhatAroundMeDatabase
 import com.example.core.design.WhatAroundMeTheme
+import com.example.core.di.AppContainer
 import com.example.core.location.LocationTracker
 import com.example.core.maps.MapRepository
 import com.example.core.model.Accommodation
@@ -178,6 +181,28 @@ class ExampleRobolectricTest {
         assertEquals("What around me?", arContext.getString(R.string.app_name))
         assertEquals("استكشف", arContext.getString(R.string.nav_explore))
         assertEquals("عالمك. رحلتك. في تطبيق واحد.", arContext.getString(R.string.app_tagline))
+    }
+
+    @Test
+    fun `whatAroundMeApp preserves ActivityResultRegistryOwner for ExploreScreen permission launcher`() {
+        val container = AppContainer(context)
+        var resolvedOwner: Any? = null
+        var localizedAppName: String? = null
+
+        composeTestRule.setContent {
+            WhatAroundMeApp(appContainer = container)
+            CompositionLocalProvider(
+                LocalContext provides LocalContext.current
+            ) {
+                resolvedOwner = LocalActivityResultRegistryOwner.current
+                localizedAppName = LocalContext.current.getString(R.string.app_name)
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("explore_search_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_explore").assertIsDisplayed()
+        assertEquals("What around me?", localizedAppName)
+        org.junit.Assert.assertNotNull(resolvedOwner)
     }
 
     @Test

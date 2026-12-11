@@ -1,9 +1,14 @@
 package com.example
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -114,15 +119,25 @@ fun WhatAroundMeApp(appContainer: AppContainer) {
     }
 
     val baseContext = LocalContext.current
+    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
+    val onBackPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
     val localizedContext = remember(baseContext, prefs.language) {
         createLocalizedContext(baseContext, prefs.language)
     }
     val layoutDirection = if (prefs.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
-    CompositionLocalProvider(
-        LocalContext provides localizedContext,
-        LocalLayoutDirection provides layoutDirection
-    ) {
+    val providedValues = buildList {
+        add(LocalContext provides localizedContext)
+        add(LocalLayoutDirection provides layoutDirection)
+        if (activityResultRegistryOwner != null) {
+            add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
+        }
+        if (onBackPressedDispatcherOwner != null) {
+            add(LocalOnBackPressedDispatcherOwner provides onBackPressedDispatcherOwner)
+        }
+    }.toTypedArray()
+
+    CompositionLocalProvider(*providedValues) {
         WhatAroundMeTheme(darkTheme = isDark, language = prefs.language) {
             AppNavigationShell(
                 appContainer = appContainer,
@@ -134,12 +149,17 @@ fun WhatAroundMeApp(appContainer: AppContainer) {
 }
 
 private fun createLocalizedContext(base: Context, language: AppLanguage): Context {
-    val locale = Locale(language.code)
+    val locale = Locale.forLanguageTag(language.code)
     Locale.setDefault(locale)
-    val config = Configuration(base.resources.configuration)
-    config.setLocale(locale)
-    config.setLayoutDirection(locale)
-    return base.createConfigurationContext(config)
+    val config = Configuration(base.resources.configuration).apply {
+        setLocale(locale)
+        setLayoutDirection(locale)
+    }
+    val localized = base.createConfigurationContext(config)
+    return object : ContextWrapper(base) {
+        override fun getResources(): Resources = localized.resources
+        override fun getAssets(): AssetManager = localized.assets
+    }
 }
 
 private data class TopLevelDestination(
