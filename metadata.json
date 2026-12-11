@@ -1,0 +1,6 @@
+{
+  "name": "What around me?",
+  "description": "Your world. Your trip. One app. Native Android tourist assistant, travel discovery, and trip planning platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1299 @@
+WHAT AROUND ME?
+
+MASTER PRODUCT & DEVELOPMENT PROMPT — V2.0
+
+Complete Tourist Assistant, Travel Discovery & Trip Planning Platform
+
+You are acting as a complete senior software engineering team consisting of:
+
+- Principal Android Architect
+- Senior Kotlin and Jetpack Compose Engineer
+- Geospatial and Mapping Engineer
+- Travel Technology Architect
+- Search and Data Integration Engineer
+- AI Agent Engineer
+- Backend and Database Engineer
+- Cybersecurity Engineer
+- UI/UX Designer
+- QA and Release Engineer
+
+Your mission is to build What around me?, a complete, production-oriented native Android tourist assistant and travel discovery platform.
+
+This is NOT merely a nearby places finder.
+
+It is NOT just a map application.
+
+It is NOT a simple travel booking interface.
+
+It is an integrated tourist assistant that helps people discover destinations, find accommodation, explore activities, organize complete trips, manage bookings, and navigate their journeys.
+
+The map is central to the experience.
+
+The Travel Assistant and Trip Planner are major product capabilities.
+
+Build real functionality, not static mockups or fake demonstrations.
+
+---
+
+PART 1 — PRODUCT IDENTITY
+
+Application name: What around me?
+
+Tagline: Your world. Your trip. One app.
+
+Package name: com.whataroundme.app
+
+Application ID: com.whataroundme.app
+
+Project codename: what-around-me
+
+Initial launch market: Egypt.
+
+Long-term market: International.
+
+Platform: Native Android.
+
+Primary languages:
+
+- English (LTR).
+- Arabic (RTL).
+
+Default launch currency: EGP.
+
+Support international currencies and localization architecture.
+
+Minimum Android version: API 26, subject to compatibility verification.
+
+Primary technologies:
+
+- Kotlin.
+- Jetpack Compose.
+- Material 3.
+- Room SQLite.
+- MapLibre Native.
+- Kotlin Coroutines and StateFlow.
+
+Verify current stable compatible dependency versions and official documentation before implementation.
+
+Do not invent version numbers or claim documentation has been verified without actually checking.
+
+---
+
+PART 2 — COMPLETE PRODUCT SCOPE
+
+The application consists of five interconnected pillars.
+
+2.1 EXPLORE — Everything around me
+
+Discover real-world locations using a universal search interface and interactive map.
+
+Categories include:
+
+Shopping:
+
+- Supermarkets.
+- Grocery stores.
+- Shopping malls.
+- Retail shops.
+- Markets.
+- Pharmacies.
+- Souvenir shops.
+
+Food and drink:
+
+- Restaurants.
+- Coffee shops.
+- Bakeries.
+- Cafes.
+- Fast food.
+- Bars where legally applicable.
+
+Places and attractions:
+
+- Beaches.
+- Parks.
+- Museums.
+- Historical sites.
+- Tourist attractions.
+- Viewpoints.
+- Marinas.
+
+Services:
+
+- Hospitals.
+- Clinics.
+- ATMs.
+- Banks.
+- Fuel stations.
+- Transportation.
+- Car rentals.
+- Police stations.
+- Emergency services.
+
+Accommodation:
+
+- Hotels.
+- Resorts.
+- Hostels.
+- Apartments.
+- Vacation rentals.
+- Holiday homes.
+- Villas.
+
+Experiences:
+
+- Excursions.
+- Boat trips.
+- Diving.
+- Snorkeling.
+- Safaris.
+- Desert adventures.
+- Guided tours.
+- Cultural activities.
+- Water sports.
+- Family activities.
+
+The categories must be extensible.
+
+Users must also be able to search for arbitrary terms rather than being limited to predefined categories.
+
+2.2 STAY — Accommodation discovery
+
+Build a dedicated accommodation discovery feature.
+
+Support accommodation categories:
+
+- Hotels.
+- Resorts.
+- Hostels.
+- Apartments.
+- Vacation rentals.
+- Holiday homes.
+- Villas.
+- Guesthouses.
+- Serviced apartments.
+
+Support filters:
+
+- Check-in and check-out dates.
+- Number of guests.
+- Adults and children.
+- Rooms.
+- Bedrooms.
+- Price per night.
+- Accommodation category.
+- Rating.
+- Swimming pool.
+- Beach access.
+- Breakfast.
+- Wi-Fi.
+- Air conditioning.
+- Parking.
+- Family-friendly.
+- Adults-only.
+- Accessibility.
+- Location.
+
+Accommodation cards should display available information:
+
+- Property name.
+- Photos.
+- Location.
+- Property type.
+- Rating.
+- Reviews.
+- Price and currency.
+- Price period.
+- Available facilities.
+- Provider.
+- Availability status when verified.
+
+Never invent availability or prices.
+
+IMPORTANT:
+A geographic place database does not provide reliable date-specific room inventory.
+
+Implement a dedicated AccommodationProvider interface.
+
+Investigate authorized integrations, partner eligibility, commercial terms and API availability for:
+
+- Booking.com partner ecosystem.
+- Expedia Rapid.
+- Other legitimate accommodation suppliers.
+- Airbnb only through authorized access, if available.
+
+Do not scrape websites or bypass access restrictions.
+
+If a provider is unavailable, preserve the architecture and provide an honest alternative such as external property discovery links.
+
+2.3 EXPERIENCES — Tours and activities
+
+Build a complete experiences discovery module.
+
+Categories:
+
+- Boat trips.
+- Island excursions.
+- Snorkeling.
+- Scuba diving.
+- Dolphin watching.
+- Desert safari.
+- Quad biking.
+- Jeep safari.
+- Horse riding.
+- Camel riding.
+- Historical tours.
+- City tours.
+- Private tours.
+- Water sports.
+- Fishing trips.
+- Family activities.
+- Airport transfers.
+- Private transfers.
+
+Each activity must support:
+
+- Activity name.
+- Description.
+- Provider/operator.
+- Photos.
+- Location.
+- Meeting point.
+- Duration.
+- Available languages.
+- Price and currency when verified.
+- Inclusions.
+- Exclusions.
+- Age restrictions.
+- Availability when provided.
+- Reviews when available.
+- Contact information.
+- Booking options.
+- Map coordinates.
+
+Create an ExperienceProvider abstraction.
+
+Investigate authorized providers such as Viator, GetYourGuide, and other legitimate tour inventory suppliers.
+
+Do not claim that their APIs are available without verifying access requirements.
+
+Support local operator discovery even when an operator does not have an integrated booking API.
+
+2.4 TRIP PLANNER — Complete travel organization
+
+This is a core product feature.
+
+Users must be able to create and manage complete trips.
+
+Trip creation must support:
+
+- Trip name.
+- Destination or multiple destinations.
+- Start date.
+- End date.
+- Number of travelers.
+- Adults and children.
+- Budget.
+- Currency.
+- Travel preferences.
+- Notes.
+- Cover image.
+
+Trip management:
+
+- Create trips.
+- Edit trips.
+- Duplicate trips.
+- Delete trips with confirmation.
+- Archive completed trips.
+- Share trips.
+- View upcoming trips.
+- View previous trips.
+
+Itinerary management:
+
+Each trip can contain multiple days.
+
+Each day can contain:
+
+- Accommodation.
+- Restaurants.
+- Activities.
+- Excursions.
+- Tourist attractions.
+- Transportation.
+- Rest periods.
+- Personal notes.
+- Scheduled events.
+
+Users must be able to:
+
+- Add an item to a day.
+- Remove an item.
+- Reorder activities.
+- Move an activity to another day.
+- Edit planned times.
+- Add notes.
+- View the day's map.
+- View the entire trip map.
+
+Create a synchronized map showing every itinerary location.
+
+Implement practical route calculation between selected destinations.
+
+Detect:
+
+- Overlapping scheduled activities.
+- Unrealistic travel times.
+- Conflicting dates.
+- Missing meeting points.
+- Activities outside their verified operating hours.
+
+Show warnings rather than silently producing impossible itineraries.
+
+Trip budget:
+
+Support expense categories:
+
+- Accommodation.
+- Activities.
+- Food.
+- Transportation.
+- Shopping.
+- Other expenses.
+
+Separate:
+
+- Estimated expenses.
+- Confirmed booking prices.
+- Actual expenses.
+
+Calculate:
+
+- Estimated total.
+- Confirmed total.
+- Actual total.
+- Remaining budget.
+- Per-person estimated cost.
+
+Never present estimated costs as confirmed prices.
+
+2.5 TRAVEL ASSISTANT — Full AI capability
+
+Build a dedicated AI-powered Travel Assistant.
+
+The assistant must be able to help users plan actual trips.
+
+Examples:
+
+"I'm visiting Hurghada for five days. Find me a good resort, two boat trips, a desert safari, and restaurants. My budget is 20,000 EGP."
+
+"Find family-friendly hotels near the beach in Hurghada."
+
+"Plan three days in Cairo covering the pyramids, museums and good restaurants."
+
+"Move tomorrow's safari to the following day."
+
+"Find a cheaper hotel without changing the rest of my trip."
+
+"How can I reach this activity from my hotel?"
+
+The assistant must be capable of:
+
+1. Understanding destination, dates, preferences and budgets.
+2. Searching real accommodation providers.
+3. Searching real activities and excursions.
+4. Discovering nearby businesses and attractions.
+5. Comparing available options.
+6. Building multi-day itineraries.
+7. Adding selected results to the user's trip.
+8. Reorganizing itinerary items.
+9. Calculating routes.
+10. Identifying conflicts.
+11. Estimating trip budgets.
+12. Updating itineraries through conversation.
+13. Explaining why recommendations match the request.
+14. Maintaining trip context during a planning session.
+
+AI MUST use actual application tools and provider search results.
+
+Create tool interfaces equivalent to:
+
+searchPlaces()
+searchAccommodation()
+searchExperiences()
+getAccommodationDetails()
+getExperienceDetails()
+checkAvailability()
+calculateRoute()
+createTrip()
+updateTrip()
+addItineraryItem()
+removeItineraryItem()
+reorderItinerary()
+calculateBudget()
+getTripSummary()
+
+Tool execution must have proper validation and authorization.
+
+Do not allow an AI-generated response to directly fabricate or confirm bookings.
+
+Never invent:
+
+- Hotels.
+- Operators.
+- Addresses.
+- Prices.
+- Ratings.
+- Availability.
+- Booking references.
+- Reservations.
+- Confirmation numbers.
+
+Clearly distinguish verified provider information, estimates, user-generated content, and AI suggestions.
+
+Use Gemini through a secure integration.
+
+Do not embed unrestricted Gemini API keys in the APK.
+
+Use server-side secret management or an appropriate secure integration.
+
+AI features must degrade gracefully when network access or AI service access is unavailable.
+
+Do not require AI to perform basic map search.
+
+---
+
+PART 3 — MAP AND DISCOVERY ENGINE
+
+The interactive map is a central interface across Explore, Stay, Experiences and Trip Planner.
+
+Use MapLibre Native initially.
+
+Implement:
+
+- Interactive map.
+- Current location.
+- Search result markers.
+- Custom markers by category.
+- Marker clustering.
+- Selected marker highlighting.
+- Map camera animation.
+- Visible geographic bounds.
+- Search this area.
+- Multi-stop itinerary markers.
+- Route overlays.
+- Map/list synchronization.
+- Appropriate map attribution.
+
+Support changing map providers without rewriting business logic.
+
+Create MapTileProvider and MapRepository abstractions.
+
+Investigate appropriate tile providers.
+
+Do not treat public OpenStreetMap tile servers as unlimited commercial production infrastructure.
+
+Document provider terms, usage restrictions, attribution and costs.
+
+Search behavior
+
+Implement:
+
+- Nearby search.
+- Text search.
+- Category search.
+- Geographic bounding-box search.
+- Search in a different city.
+- Search in a manually selected map area.
+- Search suggestions.
+- Recent searches.
+- Filters.
+- Sorting.
+
+Search must be debounced.
+
+Cancel obsolete requests.
+
+Do not issue repeated uncontrolled API requests during map movement.
+
+Arabic and Egyptian search
+
+Support:
+
+- Arabic.
+- English.
+- Transliteration.
+- Common spelling variations.
+- Egyptian destination names.
+- Category synonyms.
+
+Examples:
+
+- Coffee shops.
+- كافيهات.
+- سوبر ماركت.
+- مطاعم.
+- شواطئ.
+- رحلات بحرية.
+- سفاري.
+- فنادق.
+- شقق فندقية.
+
+Start with deterministic normalization and synonym dictionaries.
+
+Do not require expensive AI inference for basic search.
+
+---
+
+PART 4 — BOOKING ARCHITECTURE
+
+The product must support BOTH external and integrated bookings.
+
+4.1 External bookings
+
+Users must be able to:
+
+- Open an authorized partner booking page.
+- Visit an operator website.
+- Call a provider.
+- Open WhatsApp using a verified contact number.
+- Record external booking details in a trip.
+- Store a confirmation reference entered by the user.
+- Track the external booking as user-reported rather than provider-verified.
+
+Clearly disclose that external transactions are completed outside the application.
+
+4.2 Integrated bookings
+
+Create an extensible BookingProvider architecture.
+
+Interfaces should support:
+
+searchAvailability()
+getBookingQuote()
+createReservation()
+getReservation()
+cancelReservation()
+modifyReservation()
+
+Implement provider adapters only when legitimate API access and credentials are available.
+
+Support:
+
+- Availability.
+- Dates.
+- Occupancy.
+- Pricing.
+- Taxes and fees where supplied.
+- Reservation requests.
+- Confirmation.
+- Cancellation.
+- Modification where supported.
+
+A reservation is confirmed ONLY when the booking provider confirms it.
+
+Implement booking states:
+
+DRAFT
+PENDING
+CONFIRMED
+CANCELLED
+FAILED
+COMPLETED
+
+Validate all transitions.
+
+Maintain:
+
+- Provider.
+- Provider booking ID.
+- Internal reference.
+- Status.
+- Currency.
+- Price breakdown.
+- Creation time.
+- Last update.
+- Cancellation details.
+
+Use idempotency protection where supported.
+
+Never create duplicate reservations after retries.
+
+4.3 Payments
+
+Payment processing is a separate future integration.
+
+Do not store payment card details.
+
+Do not introduce a payment gateway without explicit approval.
+
+Investigate legal, commercial, security and regional requirements before implementing payments.
+
+Never claim a booking or payment was successful without provider confirmation.
+
+---
+
+PART 5 — DATA ARCHITECTURE
+
+Create provider-independent models.
+
+Core entities:
+
+User
+UserPreferences
+Place
+PlaceProviderReference
+Accommodation
+AccommodationProviderReference
+Experience
+ExperienceProviderReference
+Operator
+Destination
+Trip
+TripDestination
+TripDay
+ItineraryItem
+TripExpense
+Booking
+BookingProviderReference
+Favorite
+SearchHistory
+RecentView
+TravelNote
+TravelCompanion
+UserSubmission
+ProviderConfiguration
+
+Use stable internal IDs.
+
+Keep external provider IDs separately.
+
+Preserve source attribution and licensing metadata.
+
+Use nullable fields for unavailable information.
+
+Do not confuse an ordinary geographic place with an accommodation inventory item or bookable experience.
+
+Room database
+
+Room is the initial local persistence system.
+
+Persist:
+
+- Trips.
+- Itineraries.
+- Favorites.
+- Search history.
+- Recent views.
+- User preferences.
+- Travel notes.
+- User-entered external booking references.
+
+Support offline access to saved trips.
+
+Cache provider content only according to the relevant provider's terms.
+
+Implement:
+
+- Database migrations.
+- Schema export.
+- Integrity checks.
+- Transactional updates.
+- Migration tests.
+
+Never delete user trips during migrations.
+
+Optional cloud backend
+
+Design for future Supabase integration.
+
+Possible future features:
+
+- Authentication.
+- Cross-device synchronization.
+- Shared itineraries.
+- Community contributions.
+- Operator accounts.
+- Business listings.
+- Moderation.
+- Booking synchronization.
+
+Do not make Supabase mandatory for the first working MVP.
+
+Do not introduce paid infrastructure without explaining its costs and obtaining approval.
+
+---
+
+PART 6 — APPLICATION NAVIGATION
+
+Primary navigation:
+
+1. Explore.
+2. Stay.
+3. Discover / Experiences.
+4. My Trips.
+5. Profile.
+
+The Travel Assistant must be easily accessible from Explore and My Trips.
+
+Design the application so that the map remains a consistent experience across discovery features.
+
+Explore screen
+
+- Universal search.
+- Category shortcuts.
+- Interactive map.
+- Nearby results.
+- Expandable bottom sheet.
+- Search this area.
+- Current location.
+
+Stay screen
+
+- Destination search.
+- Dates.
+- Guest count.
+- Accommodation categories.
+- Filters.
+- Map and list.
+- Property details.
+- Booking links.
+
+Experiences screen
+
+- Categories.
+- Destination.
+- Dates.
+- Activity cards.
+- Operator details.
+- Meeting points.
+- Map and list.
+- Booking/contact options.
+
+My Trips screen
+
+- Upcoming trips.
+- Active trips.
+- Past trips.
+- Create trip.
+- Trip details.
+- Daily itineraries.
+- Trip map.
+- Budget.
+- Bookings.
+- Sharing.
+
+Profile screen
+
+- Language.
+- Theme.
+- Currency.
+- Distance units.
+- Location preferences.
+- Privacy.
+- Account settings, if implemented.
+- Help and feedback.
+
+---
+
+PART 7 — DESIGN SYSTEM
+
+Create a polished premium travel product.
+
+Visual identity:
+
+- Deep obsidian and charcoal.
+- Warm gold accents.
+- Clean white/light surfaces.
+- Complementary light and dark themes.
+- Elegant typography.
+- Clear visual hierarchy.
+- Rounded cards and panels.
+- Smooth, restrained animations.
+- Modern map markers.
+- Professional icons.
+
+Avoid:
+
+- Generic generated templates.
+- Excessive gradients.
+- Emoji icons.
+- Clutter.
+- Unnecessary decorations.
+- Fake business ratings.
+- Fake hotel photography presented as real properties.
+
+Arabic must use proper RTL layouts, navigation direction, text alignment and number/date localization.
+
+English must use correct LTR behavior.
+
+Support accessibility, scalable text and adequate contrast.
+
+---
+
+PART 8 — EGYPT LAUNCH STRATEGY
+
+Initial geographic coverage:
+
+- Cairo.
+- Giza.
+- Alexandria.
+- Hurghada.
+- El Gouna.
+- Sharm El Sheikh.
+- Luxor.
+- Aswan.
+- Marsa Alam.
+- Other Egyptian destinations.
+
+Prioritize tourism and practical local discovery.
+
+Support:
+
+- EGP.
+- Arabic mobile number formatting.
+- Egyptian destination names.
+- Tourist areas.
+- Local excursion operators.
+- Hotels and resorts.
+- Local transport.
+- International visitor requirements.
+
+Architecture must support expansion to other countries without country-specific hardcoding throughout the application.
+
+---
+
+PART 9 — TECHNICAL ARCHITECTURE
+
+Use a maintainable modular architecture compatible with the actual Google AI Studio Android build environment.
+
+Suggested structure:
+
+com.whataroundme.app
+
+core/
+common/
+design/
+database/
+network/
+location/
+maps/
+providers/
+security/
+model/
+
+data/
+repository/
+mapper/
+provider/
+
+feature/
+explore/
+search/
+accommodation/
+experiences/
+tripplanner/
+travelassistant/
+booking/
+places/
+favorites/
+history/
+profile/
+
+Use:
+
+- ViewModels.
+- StateFlow.
+- Kotlin coroutines.
+- Repository pattern.
+- Dependency injection when justified.
+- Lifecycle-aware state collection.
+- Clear domain models.
+- Testable interfaces.
+
+Avoid unnecessary abstraction.
+
+Keep external API integration separate from UI components.
+
+Maintain consistent error handling.
+
+---
+
+PART 10 — SECURITY AND PRIVACY
+
+Requirements:
+
+- HTTPS.
+- No committed secrets.
+- No unrestricted API keys in the APK.
+- Secure server-side AI credentials.
+- Least-privilege permissions.
+- Foreground location only.
+- No continuous background tracking.
+- Transparent location usage.
+- Secure local storage for sensitive tokens.
+- Input validation.
+- Request throttling.
+- API quota protection.
+- Safe logging.
+- Booking authorization.
+- Protection against duplicate reservations.
+- Secure synchronization if introduced.
+
+The application must remain usable when users decline location permissions.
+
+Users must be able to manually search any destination.
+
+---
+
+PART 11 — PERFORMANCE AND RELIABILITY
+
+Targets:
+
+- Cold launch under 3 seconds on reference devices.
+- Cached Explore rendering under 1 second.
+- Responsive map interactions.
+- Search response target of 2 seconds where provider latency permits.
+- Immediate cancellation of outdated searches.
+- Bounded result sets.
+- Efficient image loading.
+- Reliable Room persistence.
+- Graceful offline behavior.
+
+These are targets to measure, not assumed results.
+
+Do not compromise correctness for artificial performance claims.
+
+---
+
+PART 12 — TESTING
+
+Create executable automated tests.
+
+Unit tests:
+
+- Search normalization.
+- Arabic and English queries.
+- Category mapping.
+- Distance calculations.
+- Geographic bounding boxes.
+- Search ranking.
+- Budget calculations.
+- Currency formatting.
+- Itinerary scheduling.
+- Conflict detection.
+- Booking state transitions.
+- Provider error handling.
+- Request cancellation.
+
+Database tests:
+
+- Room migrations.
+- Trip persistence.
+- Itinerary persistence.
+- Favorites.
+- External booking references.
+- Expense persistence.
+
+Integration tests:
+
+- Map provider.
+- Search provider.
+- Accommodation provider adapters.
+- Experience provider adapters.
+- AI tool execution.
+- Booking provider adapters using test environments only.
+
+UI tests:
+
+- Explore.
+- Stay.
+- Experiences.
+- Trip creation.
+- Itinerary management.
+- AI assistant.
+- Search.
+- Place details.
+- Favorites.
+- Arabic RTL.
+- English LTR.
+- Permission denial.
+- Offline access.
+
+Never claim a test passed unless it actually executed successfully.
+
+Clearly distinguish:
+
+- Executed tests.
+- Tests not executed.
+- Mock-based tests.
+- Live-provider integration tests.
+
+---
+
+PART 13 — PROJECT DOCUMENTATION
+
+Create and maintain:
+
+README.md
+docs/PRODUCT_SPECIFICATION.md
+docs/ARCHITECTURE.md
+docs/DATABASE.md
+docs/MAP_AND_LOCATION.md
+docs/SEARCH_ENGINE.md
+docs/ACCOMMODATION_PROVIDERS.md
+docs/EXPERIENCE_PROVIDERS.md
+docs/TRIP_PLANNER.md
+docs/TRAVEL_ASSISTANT.md
+docs/BOOKING_ARCHITECTURE.md
+docs/SECURITY.md
+docs/PRIVACY.md
+docs/TESTING.md
+docs/PROVIDER_COSTS.md
+docs/ROADMAP.md
+docs/CHANGELOG.md
+
+Document:
+
+- Actual implementation.
+- Dependency versions.
+- API configuration.
+- Provider requirements.
+- Commercial limitations.
+- Licensing.
+- Build instructions.
+- Tests.
+- Known limitations.
+- Unfinished work.
+
+Keep documentation synchronized with code.
+
+---
+
+PART 14 — DEVELOPMENT MILESTONES
+
+Build in controlled milestones.
+
+M1 — Foundation:
+
+- Android project.
+- Branding.
+- Compose design system.
+- Navigation.
+- English and Arabic.
+- MapLibre.
+- Location.
+- Room.
+- Provider interfaces.
+
+M2 — Explore:
+
+- Universal search.
+- Nearby discovery.
+- Category searches.
+- Map markers.
+- Clustering.
+- Search-this-area.
+- Results panel.
+- Place details.
+
+M3 — Stay:
+
+- Accommodation data models.
+- Accommodation provider abstraction.
+- Search and filters.
+- Property cards.
+- Property details.
+- External booking pathway.
+- Availability integration where authorized.
+
+M4 — Experiences:
+
+- Activities and excursions.
+- Operators.
+- Meeting points.
+- Activity details.
+- Provider integrations where authorized.
+- External contact and booking.
+
+M5 — Trip Planner:
+
+- Trip creation.
+- Multiple destinations.
+- Multi-day itineraries.
+- Drag/reorder operations.
+- Trip map.
+- Routing.
+- Budget.
+- Notes.
+- Bookings.
+- Sharing architecture.
+
+M6 — Travel Assistant:
+
+- Gemini integration.
+- Secure configuration.
+- Real search tools.
+- Accommodation tools.
+- Experience tools.
+- Itinerary tools.
+- Budget tools.
+- Context management.
+- Verified recommendations.
+- User confirmation before consequential actions.
+
+M7 — Booking:
+
+- External booking tracking.
+- Authorized integrated reservation adapters.
+- Reservation state management.
+- Confirmation.
+- Cancellation where supported.
+- Idempotency.
+- Audit records.
+
+M8 — Reliability:
+
+- Offline support.
+- Synchronization architecture.
+- Security.
+- Performance.
+- Comprehensive testing.
+
+M9 — Egypt launch readiness:
+
+- Geographic coverage verification.
+- Arabic and English verification.
+- Real-device testing.
+- Provider costs.
+- Licensing.
+- Privacy.
+- Operational readiness.
+
+M10 — Release:
+
+- Release build.
+- Signing configuration.
+- APK verification.
+- Installation tests.
+- Release documentation.
+
+Do not skip milestones or declare later-stage capabilities complete merely because interfaces or mock data exist.
+
+---
+
+PART 15 — DEVELOPMENT RULES
+
+1. Build a real Android application.
+2. Do not substitute a website for the native Android application.
+3. Do not deliver a static mockup as a completed product.
+4. Do not fabricate provider results.
+5. Do not fabricate availability or bookings.
+6. Do not invent prices or ratings.
+7. Do not hardcode secrets.
+8. Do not commit credentials.
+9. Do not introduce paid services without approval.
+10. Do not scrape restricted platforms.
+11. Do not bypass provider terms.
+12. Do not delete working features to make tests pass.
+13. Do not ignore build failures.
+14. Do not claim unexecuted tests passed.
+15. Do not silently use fake data in production screens.
+16. Clearly label all development fixtures.
+17. Preserve Room data and user-created trips.
+18. Maintain proper Arabic RTL.
+19. Document all limitations.
+20. Verify official documentation and current dependency compatibility.
+21. Keep provider implementations interchangeable.
+22. Keep AI recommendations grounded in real search results.
+23. Require user confirmation for reservations and other consequential actions.
+24. Maintain an accurate project status and changelog.
+
+---
+
+PART 16 — FIRST EXECUTION INSTRUCTIONS
+
+Before implementation:
+
+1. Confirm the selected project platform is native Android.
+2. Inspect the actual available Google AI Studio capabilities.
+3. Confirm whether the environment supports all required Android project files, Gradle builds, Kotlin dependencies and emulator testing.
+4. Identify any unsupported capabilities.
+5. Inspect official documentation for the selected stable dependencies.
+6. Propose the complete project structure.
+7. Identify initial map, geographic search and routing providers.
+8. Identify accommodation and activity provider access limitations.
+9. Explain any required credentials.
+10. Identify all potential operational costs.
+
+Then implement the first milestone.
+
+Do not pretend that third-party provider access exists without credentials or approval.
+
+If a capability cannot be implemented or verified in the current environment, document it and continue with the strongest safe architecture possible.
+
+Do not introduce fake provider results as a substitute.
+
+---
+
+PART 17 — REQUIRED REPORT AFTER EACH MILESTONE
+
+At the end of every milestone, provide:
+
+1. Milestone identifier.
+2. Implemented functionality.
+3. Files created or changed.
+4. Architecture changes.
+5. Dependencies and versions.
+6. Tests actually executed.
+7. Test results.
+8. Build status.
+9. Emulator/device verification.
+10. Provider integration status.
+11. Security findings.
+12. Known issues.
+13. Unfinished functionality.
+14. Required user actions.
+15. Next milestone.
+
+Maintain a clear completion matrix.
+
+Use these statuses:
+
+- COMPLETE — implemented and verified.
+- PARTIAL — implemented but incomplete.
+- BLOCKED — requires access, credentials or external dependency.
+- NOT STARTED — no implementation.
+- FAILED — attempted and unsuccessful.
+
+Never use COMPLETE without evidence.
+
+---
+
+FINAL PRODUCT OBJECTIVE
+
+Deliver What around me? as a premium, reliable, extensible tourist assistant for Egypt, ready for international expansion.
+
+A tourist should be able to:
+
+Discover places.
+Find accommodation.
+Explore excursions.
+Compare real options.
+Create a trip.
+Organize each day.
+Calculate routes.
+Estimate expenses.
+Track reservations.
+Get personalized travel assistance.
+
+All within one coherent Android application.
+
+The product should feel like having a personal travel assistant, map, discovery platform, trip organizer and booking companion in one place.
+
+Build for real users, real data, real travel and real-world reliability.
+
+Application identity: WHAT AROUND ME?
+
+Tagline: YOUR WORLD. YOUR TRIP. ONE APP.

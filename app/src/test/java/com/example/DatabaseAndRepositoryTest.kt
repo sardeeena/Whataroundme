@@ -1,0 +1,341 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.common.EgyptianDestinations
+import com.example.core.database.WhatAroundMeDatabase
+import com.example.core.model.AccommodationSearchFilter
+import com.example.core.model.BookingStatus
+import com.example.core.model.DataOrigin
+import com.example.core.model.ExpenseCategory
+import com.example.core.model.ExpenseKind
+import com.example.core.model.GeoBoundingBox
+import com.example.core.model.GeoPoint
+import com.example.core.model.ItineraryItemType
+import com.example.core.model.Place
+import com.example.core.model.PlaceCategory
+import com.example.core.model.PlaceProviderReference
+import com.example.core.providers.PlaceSearchProvider
+import com.example.core.security.SecurityValidators
+import com.example.data.provider.HonestAccommodationProvider
+import com.example.data.provider.OsmDiscoveryProvider
+import com.example.data.provider.OsrmRoutingProvider
+import com.example.data.repository.AiTravelAssistantRepository
+import com.example.data.repository.BookingRepository
+import com.example.data.repository.ExperienceRepository
+import com.example.data.repository.PendingAssistantAction
+import com.example.data.repository.PlaceRepository
+import com.example.data.repository.ProposedItineraryEntry
+import com.example.data.repository.StayRepository
+import com.example.data.repository.TripRepository
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DatabaseAndRepositoryTest {
+
+    private lateinit var db: WhatAroundMeDatabase
+    private lateinit var tripRepository: TripRepository
+    private lateinit var bookingRepository: BookingRepository
+    private lateinit var osmProvider: OsmDiscoveryProvider
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, WhatAroundMeDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        tripRepository = TripRepository(db.tripDao())
+        bookingRepository = BookingRepository(db.bookingDao())
+        osmProvider = OsmDiscoveryProvider()
+    }
+
+    @After
+    fun teardown() {
+        db.close()
+    }
+
+    @Test
+    fun `room persists trip graph days itinerary items expenses notes and duplicates without loss`() = runTest {
+        val trip = tripRepository.createTrip(
+            name = "Red Sea Escape",
+            destinationNames = listOf("Hurghada", "El Gouna"),
+            startDateIso = "2026-12-20",
+            endDateIso = "2026-12-22",
+            adults = 2,
+            children = 1,
+            totalBudget = 20_000.0,
+            currency = "EGP",
+            preferences = "Beach & snorkeling",
+            notes = "Bring reef-safe sunscreen"
+        )
+        val days = tripRepository.getDaysSync(trip.id)
+        assertEquals(3, days.size)
+        assertEquals("2026-12-20", days[0].dateIso)
+        assertEquals("2026-12-22", days[2].dateIso)
+
+        val item1 = tripRepository.addItineraryItem(
+            tripId = trip.id,
+            dayId = days[0].id,
+            title = "Hurghada Marina Walk",
+            type = ItineraryItemType.ATTRACTION,
+            startTimeMinutes = 10 * 60,
+            coordinates = GeoPoint(27.2244, 33.8415)
+        )
+        val item2 = tripRepository.addItineraryItem(
+            tripId = trip.id,
+            dayId = days[0].id,
+            title = "Seafood Dinner",
+            type = ItineraryItemType.RESTAURANT,
+            startTimeMinutes = 19 * 60
+        )
+
+        // Reorder within Day 1
+        tripRepository.moveItemWithinDay(days[0].id, item2.id, moveUp = true)
+        val reordered = tripRepository.getItemsSync(trip.id)
+        assertEquals(item2.id, reordered.first().id)
+
+        // Move item1 to Day 2
+        tripRepository.moveItemToAnotherDay(item1, days[1].id)
+        val updatedItem1 = tripRepository.getItemsSync(trip.id).first { it.id == item1.id }
+        assertEquals(days[1].id, updatedItem1.dayId)
+
+        // Expenses & Notes
+        tripRepository.addExpense(trip.id, "Marina Boat Deposit", ExpenseCategory.ACTIVITIES, ExpenseKind.CONFIRMED, 3500.0, "EGP")
+        tripRepository.addNote(trip.id, "Pickup", "Lobby at 08:30")
+        assertEquals(1, tripRepository.observeExpenses(trip.id).first().size)
+        assertEquals(1, tripRepository.observeNotes(trip.id).first().size)
+
+        // Duplicate trip preserves days and items under new IDs
+        val copy = tripRepository.duplicateTrip(trip.id)
+        assertNotNull(copy)
+        assertEquals("Red Sea Escape (Copy)", copy!!.name)
+        assertEquals(3, tripRepository.getDaysSync(copy.id).size)
+        assertEquals(2, tripRepository.getItemsSync(copy.id).size)
+    }
+
+    @Test
+    fun `booking repository enforces idempotency and valid status updates`() = runTest {
+        val trip = tripRepository.createTrip("Luxor Trip", listOf("Luxor"), "2026-12-25", "2026-12-27", 2, 0, 12000.0, "EGP", "", "")
+        val retryKey = "fixed-idempotency-key-123"
+
+        val firstSave = bookingRepository.recordExternalBooking(
+            tripId = trip.id,
+            title = "Winter Palace Hotel",
+            itemType = ItineraryItemType.ACCOMMODATION,
+            providerName = "Booking.com",
+            confirmationReference = "",
+            amount = 7500.0,
+            currency = "EGP",
+            checkInOrStartIso = "2026-12-25",
+            checkOutOrEndIso = "2026-12-27",
+            externalUrl = "https://www.booking.com",
+            idempotencyKey = retryKey
+        )
+        assertTrue(firstSave.isSuccess)
+        val created = firstSave.getOrThrow()
+        assertEquals(BookingStatus.DRAFT, created.status)
+
+        // Retry with same idempotencyKey returns same record without duplicating
+        val secondSave = bookingRepository.recordExternalBooking(
+            tripId = trip.id,
+            title = "Winter Palace Hotel",
+            itemType = ItineraryItemType.ACCOMMODATION,
+            providerName = "Booking.com",
+            confirmationReference = "",
+            amount = 7500.0,
+            currency = "EGP",
+            checkInOrStartIso = "2026-12-25",
+            checkOutOrEndIso = "2026-12-27",
+            externalUrl = "https://www.booking.com",
+            idempotencyKey = retryKey
+        )
+        assertEquals(created.id, secondSave.getOrThrow().id)
+        assertEquals(1, bookingRepository.observeTripBookings(trip.id).first().size)
+
+        // Valid transition DRAFT -> CONFIRMED -> COMPLETED; invalid COMPLETED -> CANCELLED
+        val confirmed = bookingRepository.transitionStatus(created.id, BookingStatus.CONFIRMED)
+        assertEquals(BookingStatus.CONFIRMED, confirmed.getOrThrow().status)
+        val completed = bookingRepository.transitionStatus(created.id, BookingStatus.COMPLETED)
+        assertEquals(BookingStatus.COMPLETED, completed.getOrThrow().status)
+        val invalid = bookingRepository.transitionStatus(created.id, BookingStatus.CANCELLED)
+        assertTrue(invalid.isFailure)
+    }
+
+    @Test
+    fun `favorites search history and cached place fallback persist in Room`() = runTest {
+        val fakeProvider = object : PlaceSearchProvider {
+            override val providerId = "fake_osm"
+            override val displayName = "Fake OSM"
+            var failNext = false
+            override suspend fun searchByText(query: String, center: GeoPoint?, boundingBox: GeoBoundingBox?, limit: Int): Result<List<Place>> {
+                if (failNext) return Result.failure(IllegalStateException("Offline"))
+                return Result.success(
+                    listOf(
+                        Place(
+                            id = "p_cairo_museum",
+                            name = "Egyptian Museum",
+                            localizedNameAr = "المتحف المصري",
+                            category = PlaceCategory.MUSEUM,
+                            coordinates = GeoPoint(30.0478, 31.2336),
+                            address = "Tahrir Square, Cairo",
+                            origin = DataOrigin.OPEN_GEO_DATA,
+                            providerRef = PlaceProviderReference("osm_discovery", "node:123", null, "© OpenStreetMap contributors", "ODbL 1.0")
+                        )
+                    )
+                )
+            }
+            override suspend fun searchNearbyCategory(category: PlaceCategory, center: GeoPoint, radiusMeters: Int, limit: Int) =
+                Result.success(emptyList<Place>())
+            override suspend fun searchInBounds(query: String?, category: PlaceCategory?, bounds: GeoBoundingBox, limit: Int) =
+                Result.success(emptyList<Place>())
+        }
+
+        val repo = PlaceRepository(fakeProvider, db.discoveryLocalDao())
+        val res = repo.searchText("Egyptian Museum", EgyptianDestinations.findById("cairo")!!.center, null)
+        assertTrue(res.isSuccess)
+        assertEquals(1, repo.searchHistory.first().size)
+
+        // Offline fallback reads cached Room row
+        fakeProvider.failNext = true
+        val offlineRes = repo.searchText("Museum", null, null, recordHistory = false)
+        assertTrue(offlineRes.isFailure)
+        val cached = repo.getCachedPlacesFallback()
+        assertEquals(1, cached.size)
+        assertEquals("Egyptian Museum", cached.first().name)
+
+        // Toggle favorite ON then OFF
+        val p = res.getOrThrow().first()
+        repo.toggleFavorite(p.id, "PLACE", p.name, p.address, p.coordinates, p.providerRef.providerId, currentlyFavorite = false)
+        assertTrue(repo.observeIsFavorite(p.id, "PLACE").first())
+        repo.toggleFavorite(p.id, "PLACE", p.name, p.address, p.coordinates, p.providerRef.providerId, currentlyFavorite = true)
+        assertEquals(0, repo.favorites.first().size)
+    }
+
+    @Test
+    fun `osm parsers extract bilingual places without inventing ratings`() {
+        val photonJson = """
+            {
+              "features": [
+                {
+                  "geometry": {"coordinates": [33.8415, 27.2244]},
+                  "properties": {
+                    "osm_id": 9911,
+                    "osm_type": "N",
+                    "name": "Hurghada Marina",
+                    "osm_key": "leisure",
+                    "osm_value": "marina",
+                    "city": "Hurghada",
+                    "countrycode": "EG"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val photonPlaces = osmProvider.parsePhotonGeoJson(photonJson)
+        assertEquals(1, photonPlaces.size)
+        assertEquals(PlaceCategory.MARINA, photonPlaces[0].category)
+        assertNull(photonPlaces[0].rating) // Never invented!
+        assertEquals(OsmDiscoveryProvider.OSM_ATTRIBUTION, photonPlaces[0].providerRef.attribution)
+
+        val overpassJson = """
+            {
+              "elements": [
+                {
+                  "type": "way",
+                  "id": 5544,
+                  "center": {"lat": 29.9792, "lon": 31.1342},
+                  "tags": {
+                    "name": "Great Pyramid of Giza",
+                    "name:ar": "الهرم الأكبر",
+                    "historic": "monument",
+                    "opening_hours": "08:00-17:00",
+                    "phone": "01012345678"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val overpassPlaces = osmProvider.parseOverpassJson(overpassJson, PlaceCategory.GENERAL)
+        assertEquals(1, overpassPlaces.size)
+        assertEquals(PlaceCategory.HISTORICAL, overpassPlaces[0].category)
+        assertEquals("الهرم الأكبر", overpassPlaces[0].localizedNameAr)
+        assertEquals("08:00-17:00", overpassPlaces[0].openingHours)
+        assertNull(overpassPlaces[0].rating)
+    }
+
+    @Test
+    fun `honest accommodation partner url and security validators enforce HTTPS`() {
+        val provider = HonestAccommodationProvider(osmProvider)
+        val url = provider.buildAuthorizedPartnerSearchUrl(
+            AccommodationSearchFilter(
+                destinationQuery = "Hurghada",
+                checkInDateIso = "2026-12-20",
+                checkOutDateIso = "2026-12-25",
+                adults = 2,
+                children = 1,
+                rooms = 1
+            ),
+            propertyName = "Sunrise Resort"
+        )
+        assertTrue(url.startsWith("https://www.booking.com/searchresults.html"))
+        assertTrue(url.contains("checkin=2026-12-20"))
+        assertTrue(url.contains("group_adults=2"))
+        assertTrue(url.contains("group_children=1"))
+
+        assertEquals("https://example.com/tour", SecurityValidators.validateHttpsUrl("http://example.com/tour").toString())
+        assertNull(SecurityValidators.validateHttpsUrl("   "))
+    }
+
+    @Test
+    fun `ai assistant confirmed action persists trip and grounded itinerary items`() = runTest {
+        val fakeProvider = object : PlaceSearchProvider {
+            override val providerId = "fake"
+            override val displayName = "Fake"
+            override suspend fun searchByText(query: String, center: GeoPoint?, boundingBox: GeoBoundingBox?, limit: Int) = Result.success(emptyList<Place>())
+            override suspend fun searchNearbyCategory(category: PlaceCategory, center: GeoPoint, radiusMeters: Int, limit: Int) = Result.success(emptyList<Place>())
+            override suspend fun searchInBounds(query: String?, category: PlaceCategory?, bounds: GeoBoundingBox, limit: Int) = Result.success(emptyList<Place>())
+        }
+        val placeRepo = PlaceRepository(fakeProvider, db.discoveryLocalDao())
+        val stayRepo = StayRepository(HonestAccommodationProvider(osmProvider))
+        val expRepo = ExperienceRepository(com.example.data.provider.HonestExperienceProvider(osmProvider))
+        val aiRepo = AiTravelAssistantRepository(placeRepo, stayRepo, expRepo, OsrmRoutingProvider(), tripRepository)
+
+        val proposal = PendingAssistantAction.CreateTripProposal(
+            summaryTitle = "Create Trip: Hurghada 5-Day Trip",
+            summaryDetail = "5 days",
+            tripName = "Hurghada 5-Day Trip",
+            destinations = listOf("Hurghada"),
+            startDateIso = "2026-12-20",
+            endDateIso = "2026-12-24",
+            budget = 20_000.0,
+            currency = "EGP",
+            adults = 2,
+            plannedItems = listOf(
+                ProposedItineraryEntry(1, "Giftun Island Trip", ItineraryItemType.EXCURSION, 9 * 60, 27.22, 33.84, "OSM verified base", null)
+            )
+        )
+
+        val result = aiRepo.executeConfirmedAction(proposal)
+        assertTrue(result.isSuccess)
+        val savedTrips = tripRepository.allTrips.first()
+        assertEquals(1, savedTrips.size)
+        assertEquals("Hurghada 5-Day Trip", savedTrips.first().name)
+        val savedItems = tripRepository.getItemsSync(savedTrips.first().id)
+        assertEquals(1, savedItems.size)
+        assertEquals(DataOrigin.AI_SUGGESTION, savedItems.first().origin)
+    }
+}

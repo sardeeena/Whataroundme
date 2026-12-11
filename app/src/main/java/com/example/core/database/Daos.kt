@@ -1,0 +1,166 @@
+package com.example.core.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TripDao {
+    @Query("SELECT * FROM trips ORDER BY updatedAtEpochMs DESC")
+    fun observeAllTrips(): Flow<List<TripEntity>>
+
+    @Query("SELECT * FROM trips WHERE id = :tripId LIMIT 1")
+    fun observeTripById(tripId: String): Flow<TripEntity?>
+
+    @Query("SELECT * FROM trips WHERE id = :tripId LIMIT 1")
+    suspend fun getTripById(tripId: String): TripEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrip(trip: TripEntity)
+
+    @Update
+    suspend fun updateTrip(trip: TripEntity)
+
+    @Query("DELETE FROM trips WHERE id = :tripId")
+    suspend fun deleteTripById(tripId: String)
+
+    @Query("SELECT * FROM trip_destinations WHERE tripId = :tripId ORDER BY sortOrder ASC")
+    fun observeDestinations(tripId: String): Flow<List<TripDestinationEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDestinations(destinations: List<TripDestinationEntity>)
+
+    @Query("DELETE FROM trip_destinations WHERE tripId = :tripId")
+    suspend fun deleteDestinationsForTrip(tripId: String)
+
+    @Query("SELECT * FROM trip_days WHERE tripId = :tripId ORDER BY dayNumber ASC")
+    fun observeDays(tripId: String): Flow<List<TripDayEntity>>
+
+    @Query("SELECT * FROM trip_days WHERE tripId = :tripId ORDER BY dayNumber ASC")
+    suspend fun getDaysSync(tripId: String): List<TripDayEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDays(days: List<TripDayEntity>)
+
+    @Query("SELECT * FROM itinerary_items WHERE tripId = :tripId ORDER BY sortOrder ASC, startTimeMinutes ASC")
+    fun observeItineraryItems(tripId: String): Flow<List<ItineraryItemEntity>>
+
+    @Query("SELECT * FROM itinerary_items WHERE tripId = :tripId ORDER BY sortOrder ASC")
+    suspend fun getItineraryItemsSync(tripId: String): List<ItineraryItemEntity>
+
+    @Query("SELECT * FROM itinerary_items WHERE dayId = :dayId ORDER BY sortOrder ASC")
+    suspend fun getDayItemsSync(dayId: String): List<ItineraryItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertItineraryItem(item: ItineraryItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertItineraryItems(items: List<ItineraryItemEntity>)
+
+    @Update
+    suspend fun updateItineraryItem(item: ItineraryItemEntity)
+
+    @Query("DELETE FROM itinerary_items WHERE id = :itemId")
+    suspend fun deleteItineraryItem(itemId: String)
+
+    @Query("SELECT * FROM trip_expenses WHERE tripId = :tripId ORDER BY createdAtEpochMs DESC")
+    fun observeExpenses(tripId: String): Flow<List<TripExpenseEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExpense(expense: TripExpenseEntity)
+
+    @Query("DELETE FROM trip_expenses WHERE id = :expenseId")
+    suspend fun deleteExpense(expenseId: String)
+
+    @Query("SELECT * FROM travel_notes WHERE tripId = :tripId ORDER BY updatedAtEpochMs DESC")
+    fun observeNotes(tripId: String): Flow<List<TravelNoteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNote(note: TravelNoteEntity)
+
+    @Query("DELETE FROM travel_notes WHERE id = :noteId")
+    suspend fun deleteNote(noteId: String)
+
+    @Transaction
+    suspend fun createTripGraph(
+        trip: TripEntity,
+        destinations: List<TripDestinationEntity>,
+        days: List<TripDayEntity>
+    ) {
+        insertTrip(trip)
+        if (destinations.isNotEmpty()) insertDestinations(destinations)
+        if (days.isNotEmpty()) insertDays(days)
+    }
+
+    @Transaction
+    suspend fun replaceDayItemOrdering(items: List<ItineraryItemEntity>) {
+        if (items.isNotEmpty()) insertItineraryItems(items)
+    }
+}
+
+@Dao
+interface BookingDao {
+    @Query("SELECT * FROM bookings ORDER BY updatedAtEpochMs DESC")
+    fun observeAllBookings(): Flow<List<BookingEntity>>
+
+    @Query("SELECT * FROM bookings WHERE tripId = :tripId ORDER BY updatedAtEpochMs DESC")
+    fun observeBookingsForTrip(tripId: String): Flow<List<BookingEntity>>
+
+    @Query("SELECT * FROM bookings WHERE idempotencyKey = :key LIMIT 1")
+    suspend fun findByIdempotencyKey(key: String): BookingEntity?
+
+    @Query("SELECT * FROM bookings WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): BookingEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertBooking(booking: BookingEntity)
+
+    @Update
+    suspend fun updateBooking(booking: BookingEntity)
+
+    @Query("DELETE FROM bookings WHERE id = :id")
+    suspend fun deleteBooking(id: String)
+}
+
+@Dao
+interface DiscoveryLocalDao {
+    @Query("SELECT * FROM favorites ORDER BY savedAtEpochMs DESC")
+    fun observeFavorites(): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE targetId = :targetId AND targetType = :targetType)")
+    fun observeIsFavorite(targetId: String, targetType: String): Flow<Boolean>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFavorite(favorite: FavoriteEntity)
+
+    @Query("DELETE FROM favorites WHERE targetId = :targetId AND targetType = :targetType")
+    suspend fun removeFavorite(targetId: String, targetType: String)
+
+    @Query("SELECT * FROM search_history ORDER BY searchedAtEpochMs DESC LIMIT 20")
+    fun observeSearchHistory(): Flow<List<SearchHistoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSearchHistory(entry: SearchHistoryEntity)
+
+    @Query("DELETE FROM search_history")
+    suspend fun clearSearchHistory()
+
+    @Query("SELECT * FROM recent_views ORDER BY viewedAtEpochMs DESC LIMIT 20")
+    fun observeRecentViews(): Flow<List<RecentViewEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecentView(entry: RecentViewEntity)
+
+    @Query("SELECT * FROM cached_places ORDER BY cachedAtEpochMs DESC LIMIT 120")
+    suspend fun getCachedPlaces(): List<CachedPlaceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun cachePlaces(places: List<CachedPlaceEntity>)
+
+    @Query("DELETE FROM cached_places WHERE cachedAtEpochMs < :olderThanEpochMs")
+    suspend fun purgeStalePlaceCache(olderThanEpochMs: Long)
+}

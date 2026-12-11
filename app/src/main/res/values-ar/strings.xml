@@ -1,0 +1,127 @@
+<resources>
+    <string name="app_name">What around me?</string>
+    <string name="app_tagline">عالمك. رحلتك. في تطبيق واحد.</string>
+
+    <!-- Navigation -->
+    <string name="nav_explore">استكشف</string>
+    <string name="nav_stay">الإقامة</string>
+    <string name="nav_experiences">التجارب</string>
+    <string name="nav_trips">رحلاتي</string>
+    <string name="nav_profile">حسابي</string>
+    <string name="nav_assistant">مساعد السفر</string>
+
+    <!-- Common -->
+    <string name="action_search">بحث</string>
+    <string name="action_clear">مسح</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_back">رجوع</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_edit">تعديل</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_filter">تصفية</string>
+    <string name="action_apply">تطبيق</string>
+    <string name="action_reset">إعادة ضبط</string>
+    <string name="action_add_to_trip">أضف للرحلة</string>
+    <string name="action_open_map">الخريطة</string>
+    <string name="action_open_list">القائمة</string>
+    <string name="action_favorite">حفظ في المفضلة</string>
+    <string name="action_call">اتصال</string>
+    <string name="action_whatsapp">واتساب</string>
+    <string name="action_website">الموقع</string>
+    <string name="action_directions">الاتجاهات</string>
+
+    <!-- Explore -->
+    <string name="explore_search_hint">ابحث عن أماكن، كافيهات، شواطئ، القاهرة…</string>
+    <string name="explore_search_this_area">ابحث في هذه المنطقة</string>
+    <string name="explore_my_location">موقعي الحالي</string>
+    <string name="explore_assistant_fab">اسأل المساعد</string>
+    <string name="explore_nearby_results">اكتشافات قريبة</string>
+    <string name="explore_empty_title">اكتشف ما حولك</string>
+    <string name="explore_empty_subtitle">ابحث عن أي وجهة في مصر أو العالم، أو اختر فئة للاستكشاف على الخريطة.</string>
+    <string name="explore_location_denied_notice">تم رفض إذن الموقع. يمكنك البحث عن أي مدينة أو تحريك الخريطة يدوياً.</string>
+    <string name="explore_grant_location">تفعيل GPS</string>
+    <string name="explore_attribution_osm">بيانات الخريطة © مساهمو OpenStreetMap · التصميم © OpenFreeMap</string>
+
+    <!-- Stay -->
+    <string name="stay_title">الإقامة</string>
+    <string name="stay_destination_hint">الوجهة (مثل: الغردقة، القاهرة، الجونة)</string>
+    <string name="stay_check_in">تسجيل الوصول</string>
+    <string name="stay_check_out">تسجيل المغادرة</string>
+    <string name="stay_guests">الضيوف</string>
+    <string name="stay_adults">بالغون</string>
+    <string name="stay_children">أطفال</string>
+    <string name="stay_rooms">الغرف</string>
+    <string name="stay_provider_disclosure">يتطلب التوافر الفوري للغرف والأسعار المؤكدة ربط واجهة شريك معتمد (Booking.com / Expedia Rapid). يتم عرض المنشآت الجغرافية عبر OpenStreetMap وتفتح روابط الحجز خارجياً.</string>
+    <string name="stay_open_partner_booking">البحث لدى الشركاء</string>
+    <string name="stay_record_external_booking">تسجيل حجز خارجي</string>
+    <string name="stay_availability_unverified">التوافر الفوري يتطلب ربط واجهة الشريك</string>
+
+    <!-- Experiences -->
+    <string name="experiences_title">الرحلات والتجارب</string>
+    <string name="experiences_destination_hint">تصفية حسب الوجهة (الغردقة، الأقصر، شرم الشيخ…)</string>
+    <string name="experiences_provider_disclosure">يتطلب الحجز الفوري داخل التطبيق بيانات اعتماد Viator / GetYourGuide. يمكنك استكشاف المنظمين والتواصل مباشرة أو تتبع الحجوزات الخارجية.</string>
+    <string name="experiences_meeting_point">نقطة التجمع</string>
+    <string name="experiences_duration">المدة</string>
+    <string name="experiences_languages">اللغات</string>
+    <string name="experiences_inclusions">يشمل</string>
+    <string name="experiences_exclusions">لا يشمل</string>
+    <string name="experiences_age_limit">قيود العمر</string>
+
+    <!-- Trip Planner -->
+    <string name="trips_title">رحلاتي</string>
+    <string name="trips_create">رحلة جديدة</string>
+    <string name="trips_tab_upcoming">القادمة</string>
+    <string name="trips_tab_active">الحالية</string>
+    <string name="trips_tab_past">السابقة / المؤرشفة</string>
+    <string name="trips_empty_title">لا توجد رحلات مخططة بعد</string>
+    <string name="trips_empty_subtitle">أنشئ رحلة يدوياً أو اطلب من مساعد السفر الذكي تنظيم برنامجك اليومي.</string>
+    <string name="trip_name_label">اسم الرحلة</string>
+    <string name="trip_destinations_label">الوجهات (مفصولة بفاصلة)</string>
+    <string name="trip_start_date">تاريخ البداية</string>
+    <string name="trip_end_date">تاريخ النهاية</string>
+    <string name="trip_budget_label">الميزانية الإجمالية</string>
+    <string name="trip_currency_label">العملة</string>
+    <string name="trip_preferences_label">تفضيلات السفر</string>
+    <string name="trip_notes_label">ملاحظات</string>
+    <string name="trip_tab_itinerary">البرنامج</string>
+    <string name="trip_tab_map">خريطة الرحلة</string>
+    <string name="trip_tab_budget">الميزانية</string>
+    <string name="trip_tab_bookings">الحجوزات</string>
+    <string name="trip_conflicts_header">تنبيهات الجدول</string>
+    <string name="trip_calculate_route">حساب مسار اليوم</string>
+    <string name="trip_budget_estimated">تقديري</string>
+    <string name="trip_budget_confirmed">مؤكد</string>
+    <string name="trip_budget_actual">فعلي</string>
+    <string name="trip_budget_remaining">المتبقي</string>
+    <string name="trip_budget_per_person">التقدير للفرد</string>
+
+    <!-- Bookings -->
+    <string name="booking_external_notice">تتم الحجوزات الخارجية خارج تطبيق What around me? وتُحفظ كسجلات مُبلّغ عنها من المستخدم ما لم يؤكدها مزود حجز مدمج.</string>
+    <string name="booking_add_reference">تسجيل مرجع حجز خارجي</string>
+    <string name="booking_provider_name">اسم المزود أو المنظم</string>
+    <string name="booking_reference_code">رقم التأكيد المرجعي</string>
+    <string name="booking_price_amount">المبلغ</string>
+    <string name="booking_status_label">الحالة</string>
+
+    <!-- Travel Assistant -->
+    <string name="assistant_title">مساعد السفر الذكي</string>
+    <string name="assistant_subtitle">مستند إلى أدوات البحث الحقيقية ورحلاتك المحفوظة</string>
+    <string name="assistant_input_hint">اطلب تخطيط رحلة أو البحث عن أماكن أو تعديل البرنامج…</string>
+    <string name="assistant_confirm_action">تأكيد الإجراء</string>
+    <string name="assistant_decline_action">رفض</string>
+    <string name="assistant_grounding_notice">يتم التمييز بوضوح بين البيانات الموثقة والتقديرات واقتراحات الذكاء الاصطناعي. التعديلات المهمة تتطلب موافقتك.</string>
+
+    <!-- Profile -->
+    <string name="profile_title">الملف الشخصي والتفضيلات</string>
+    <string name="profile_language">اللغة</string>
+    <string name="profile_theme">المظهر</string>
+    <string name="profile_currency">العملة الافتراضية</string>
+    <string name="profile_distance_unit">وحدات المسافة</string>
+    <string name="profile_location_privacy">الموقع والخصوصية</string>
+    <string name="profile_favorites">المفضلة المحفوظة</string>
+    <string name="profile_recent_history">سجل البحث والمشاهدات</string>
+    <string name="profile_providers_status">حالة المزودين والبيانات</string>
+</resources>
