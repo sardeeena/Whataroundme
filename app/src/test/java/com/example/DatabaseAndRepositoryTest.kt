@@ -662,4 +662,116 @@ class DatabaseAndRepositoryTest {
         assertEquals(1, savedItems.size)
         assertEquals(DataOrigin.AI_SUGGESTION, savedItems.first().origin)
     }
+
+    @Test
+    fun `companions persist, delete, and duplicate atomically alongside trips`() = runTest {
+        val trip = tripRepository.createTrip(
+            name = "Alexandria Family Weekend",
+            destinationNames = listOf("Alexandria"),
+            startDateIso = "2026-12-20",
+            endDateIso = "2026-12-22",
+            adults = 2,
+            children = 1,
+            totalBudget = 12_000.0,
+            currency = "EGP",
+            preferences = "",
+            notes = ""
+        )
+
+        val c1 = tripRepository.addCompanion(trip.id, "Sara", isChild = false)
+        val c2 = tripRepository.addCompanion(trip.id, "Youssef", isChild = true)
+        assertEquals(2, tripRepository.getCompanionsSync(trip.id).size)
+        assertEquals(2, tripRepository.observeCompanions(trip.id).first().size)
+
+        val copy = tripRepository.duplicateTrip(trip.id)!!
+        val copiedCompanions = tripRepository.getCompanionsSync(copy.id)
+        assertEquals(2, copiedCompanions.size)
+        assertEquals(setOf("Sara", "Youssef"), copiedCompanions.map { it.name }.toSet())
+        assertTrue(copiedCompanions.none { it.id == c1.id || it.id == c2.id })
+
+        tripRepository.deleteCompanion(c2.id)
+        assertEquals(1, tripRepository.getCompanionsSync(trip.id).size)
+        // Duplicated trip companion list remains untouched
+        assertEquals(2, tripRepository.getCompanionsSync(copy.id).size)
+    }
+
+    @Test
+    fun `updateTripDetails updates metadata and shrinks date range without losing itinerary items`() = runTest {
+        val trip = tripRepository.createTrip(
+            name = "Initial Luxor Trip",
+            destinationNames = listOf("Luxor"),
+            startDateIso = "2026-12-20",
+            endDateIso = "2026-12-23", // 4 days
+            adults = 2,
+            children = 0,
+            totalBudget = 15_000.0,
+            currency = "EGP",
+            preferences = "Temples",
+            notes = "First draft"
+        )
+        val origDays = tripRepository.getDaysSync(trip.id)
+        assertEquals(4, origDays.size)
+        val day1Item = tripRepository.addItineraryItem(trip.id, origDays[0].id, "Karnak Temple", ItineraryItemType.ATTRACTION)
+        val day4Item = tripRepository.addItineraryItem(trip.id, origDays[3].id, "West Bank Sunrise", ItineraryItemType.EXCURSION)
+
+        // Edit details + shrink from 4 days to 2 days (2026-12-20..2026-12-21)
+        val edited = tripRepository.updateTripDetails(
+            trip = trip.copy(
+                name = "Compact Luxor & Aswan",
+                startDateIso = "2026-12-20",
+                endDateIso = "2026-12-21",
+                totalBudget = 18_500.0
+            ),
+            destinationNames = listOf("Luxor", "Aswan")
+        )
+        assertEquals("Compact Luxor & Aswan", edited.name)
+        assertEquals(listOf("Luxor", "Aswan"), tripRepository.getDestinationsSync(trip.id).map { it.name })
+
+        val updatedDays = tripRepository.getDaysSync(trip.id)
+        assertEquals(2, updatedDays.size)
+        assertEquals(origDays[0].id, updatedDays[0].id)
+
+        val survivingItems = tripRepository.getItemsSync(trip.id)
+        assertEquals(2, survivingItems.size)
+        assertEquals(updatedDays[0].id, survivingItems.first { it.id == day1Item.id }.dayId)
+        assertEquals(updatedDays[1].id, survivingItems.first { it.id == day4Item.id }.dayId)
+    }
+
+    @Test
+    fun `trip repository rejects invalid names dates budgets expenses items notes and companions`() = runTest {
+        val validTrip = tripRepository.createTrip(
+            name = "Valid Base Trip",
+            destinationNames = listOf("Cairo"),
+            startDateIso = "2026-12-20",
+            endDateIso = "2026-12-21",
+            adults = 1,
+            children = 0,
+            totalBudget = 5000.0,
+            currency = "EGP",
+            preferences = "",
+            notes = ""
+        )
+        val day = tripRepository.getDaysSync(validTrip.id).first()
+
+        suspend fun assertThrowsIAE(block: suspend () -> Unit) {
+            var threw = false
+            try {
+                block()
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected IllegalArgumentException", threw)
+        }
+
+        assertThrowsIAE { tripRepository.createTrip("   ", listOf("Cairo"), "2026-12-20", "2026-12-21", 1, 0, 100.0, "EGP", "", "") }
+        assertThrowsIAE { tripRepository.createTrip("Bad Dates", listOf("Cairo"), "2026-12-22", "2026-12-20", 1, 0, 100.0, "EGP", "", "") }
+        assertThrowsIAE { tripRepository.createTrip("Bad Budget", listOf("Cairo"), "2026-12-20", "2026-12-21", 1, 0, Double.NaN, "EGP", "", "") }
+        assertThrowsIAE { tripRepository.addItineraryItem(validTrip.id, day.id, "   ", ItineraryItemType.ACTIVITY) }
+        assertThrowsIAE { tripRepository.addItineraryItem(validTrip.id, day.id, "Bad Hours", ItineraryItemType.ACTIVITY, startTimeMinutes = 15 * 60, endTimeMinutes = 10 * 60) }
+        assertThrowsIAE { tripRepository.addItineraryItem(validTrip.id, day.id, "Bad Cost", ItineraryItemType.ACTIVITY, estimatedCost = -10.0) }
+        assertThrowsIAE { tripRepository.addExpense(validTrip.id, "Bad Expense", ExpenseCategory.FOOD, ExpenseKind.ACTUAL, Double.POSITIVE_INFINITY, "EGP") }
+        assertThrowsIAE { tripRepository.addCompanion(validTrip.id, "   ", false) }
+        assertThrowsIAE { tripRepository.addNote(validTrip.id, "   ", "   ") }
+    }
 }
+

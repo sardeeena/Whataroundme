@@ -44,6 +44,16 @@
     <string name="explore_location_denied_notice">Location permission declined. Search any city or pan the map manually.</string>
     <string name="explore_grant_location">Enable GPS</string>
     <string name="explore_attribution_osm">Map data © OpenStreetMap contributors · Styles © OpenFreeMap</string>
+    <string name="explore_history_cd">Search history</string>
+    <string name="explore_recent_searches">Recent searches</string>
+    <string name="explore_sort_nearest">Nearest</string>
+    <string name="explore_sort_relevant">Relevant</string>
+    <string name="explore_toggle_sheet_cd">Toggle results sheet</string>
+    <string name="explore_hours_format">Hours: %1$s</string>
+    <string name="explore_no_trips_prompt">Create a trip in My Trips first, then add places directly to any day.</string>
+    <string name="explore_picker_trip_label">Trip:</string>
+    <string name="explore_picker_day_label">Day:</string>
+    <string name="explore_day_label">Day %1$d</string>
 
     <!-- Stay -->
     <string name="stay_title">Stay</string>
@@ -58,6 +68,12 @@
     <string name="stay_open_partner_booking">Search partner availability</string>
     <string name="stay_record_external_booking">Record External Booking</string>
     <string name="stay_availability_unverified">Live room availability requires partner API</string>
+    <string name="stay_empty_title">No properties matched</string>
+    <string name="stay_empty_subtitle">Try another Egyptian destination or broaden filters.</string>
+    <string name="stay_amenities_title">Amenities</string>
+    <string name="stay_partner_rates_cta">Partner Rates</string>
+    <string name="stay_decrease_cd">Decrease %1$s</string>
+    <string name="stay_increase_cd">Increase %1$s</string>
 
     <!-- Experiences -->
     <string name="experiences_title">Experiences &amp; Tours</string>
@@ -69,15 +85,26 @@
     <string name="experiences_inclusions">Included</string>
     <string name="experiences_exclusions">Excluded</string>
     <string name="experiences_age_limit">Age requirement</string>
+    <string name="experiences_empty_title">No activities matched</string>
+    <string name="experiences_empty_subtitle">Select another destination or clear category filter.</string>
+    <string name="experiences_operator_format">Operator: %1$s</string>
+    <string name="experiences_partner_check_full">Check Partner Availability (GetYourGuide)</string>
+    <string name="experiences_partner_check_short">Partner Check</string>
+    <string name="experiences_tel_format">Tel: %1$s</string>
 
     <!-- Trip Planner -->
     <string name="trips_title">My Trips</string>
     <string name="trips_create">New Trip</string>
+    <string name="trips_edit">Edit Trip</string>
     <string name="trips_tab_upcoming">Upcoming</string>
     <string name="trips_tab_active">Active</string>
     <string name="trips_tab_past">Archived / Past</string>
     <string name="trips_empty_title">No trips planned yet</string>
     <string name="trips_empty_subtitle">Create a trip manually or ask the AI Travel Assistant to build a day-by-day itinerary.</string>
+    <string name="trips_delete_confirm">Delete \"%1$s\" and all its itinerary items, companions, expenses, and notes?</string>
+    <string name="trips_duplicate_cd">Duplicate trip</string>
+    <string name="trips_archive_cd">Archive trip</string>
+    <string name="trip_name_placeholder">e.g. Red Sea Escape</string>
     <string name="trip_name_label">Trip name</string>
     <string name="trip_destinations_label">Destinations (comma-separated)</string>
     <string name="trip_start_date">Start date</string>
@@ -87,16 +114,66 @@
     <string name="trip_preferences_label">Travel preferences</string>
     <string name="trip_notes_label">Notes</string>
     <string name="trip_tab_itinerary">Itinerary</string>
-    <string name="trip_tab_map">Trip Map</string>
+    <string name="trip_tab_map">Map</string>
     <string name="trip_tab_budget">Budget</string>
     <string name="trip_tab_bookings">Bookings</string>
+    <string name="trip_tab_notes">Notes</string>
     <string name="trip_conflicts_header">Schedule Warnings</string>
     <string name="trip_calculate_route">Calculate Day Route</string>
+    <string name="trip_loading">Loading trip…</string>
+    <string name="trip_day_add_item">Add Item</string>
+    <string name="trip_day_empty">No stops scheduled for this day yet. Add places from Explore, Stay, Experiences, or tap Add Item.</string>
+    <string name="trip_map_full">Full Trip</string>
+    <string name="trip_route_minutes_format">%1$s · %2$d min</string>
+    <string name="trip_route_fallback_label">Straight-line estimate</string>
+    <string name="trip_route_osrm_label">OSRM Road Route</string>
+    <string name="trip_move_up_cd">Move up</string>
+    <string name="trip_move_down_cd">Move down</string>
+    <string name="trip_move_day_cd">Move to another day</string>
+    <string name="trip_move_to_day_title">Move \"%1$s\" to Day</string>
+    <string name="trip_item_add_title">Add Itinerary Stop</string>
+    <string name="trip_item_edit_title">Edit Itinerary Stop</string>
+    <string name="trip_item_title_label">Title</string>
+    <string name="trip_item_start_hr_label">Start (Hr 0-23)</string>
+    <string name="trip_item_end_hr_label">End (Hr 0-23)</string>
+    <string name="trip_item_meeting_label">Meeting point (optional)</string>
+    <string name="trip_item_cost_label">Estimated cost (%1$s)</string>
+    <string name="trip_item_delete_confirm">Remove \"%1$s\" from this itinerary day?</string>
+    <string name="trip_budget_overview_format">Budget Overview (%1$s)</string>
+    <string name="trip_expenses_count_format">Expenses (%1$d)</string>
+    <string name="trip_add_expense">Add Expense</string>
+    <string name="trip_add_expense_title">Add Trip Expense</string>
+    <string name="trip_expense_title_label">Expense title</string>
+    <string name="trip_expense_amount_label">Amount (%1$s)</string>
+    <string name="trip_expense_delete_confirm">Delete expense \"%1$s\"?</string>
     <string name="trip_budget_estimated">Estimated</string>
     <string name="trip_budget_confirmed">Confirmed</string>
     <string name="trip_budget_actual">Actual</string>
     <string name="trip_budget_remaining">Remaining</string>
     <string name="trip_budget_per_person">Est. per person</string>
+    <string name="trip_companions_header_format">Travel Companions (%1$d)</string>
+    <string name="trip_companions_add">Add Companion</string>
+    <string name="trip_companions_empty">No companions listed yet. Add traveler names for group planning.</string>
+    <string name="trip_companion_name_label">Companion name</string>
+    <string name="trip_companion_child_label">Child traveler</string>
+    <string name="trip_companion_adult_badge">Adult</string>
+    <string name="trip_companion_child_badge">Child</string>
+    <string name="trip_companion_delete_confirm">Remove companion \"%1$s\"?</string>
+    <string name="trip_notes_header_format">Travel Notes (%1$d)</string>
+    <string name="trip_notes_overview_label">Trip Preferences &amp; Summary Notes</string>
+    <string name="trip_notes_add">Add Note</string>
+    <string name="trip_notes_empty">No travel notes yet. Save confirmation reminders, packing lists, or pickup details.</string>
+    <string name="trip_note_title_label">Note title</string>
+    <string name="trip_note_content_label">Note details</string>
+    <string name="trip_note_delete_confirm">Delete travel note \"%1$s\"?</string>
+
+    <!-- Validation -->
+    <string name="validation_required_name">Please enter a non-blank name.</string>
+    <string name="validation_invalid_dates">Enter valid YYYY-MM-DD dates with end date on or after start date.</string>
+    <string name="validation_invalid_amount">Enter a valid non-negative number.</string>
+    <string name="validation_invalid_hours">Hours must be between 0 and 23, with end hour after or equal to start hour.</string>
+    <string name="validation_required_note">Enter a note title or content.</string>
+    <string name="validation_required_provider">Enter a provider or operator name.</string>
 
     <!-- Bookings -->
     <string name="booking_external_notice">External bookings are completed outside What around me? and tracked as user-reported records unless confirmed via an integrated booking provider.</string>
@@ -105,6 +182,11 @@
     <string name="booking_reference_code">Confirmation reference</string>
     <string name="booking_price_amount">Amount</string>
     <string name="booking_status_label">Status</string>
+    <string name="booking_ref_label">Ref:</string>
+    <string name="booking_draft_label">Draft</string>
+    <string name="booking_complete_action">Complete</string>
+    <string name="booking_cancel_confirm">Mark booking \"%1$s\" as cancelled?</string>
+    <string name="booking_delete_confirm">Delete booking record \"%1$s\"?</string>
 
     <!-- Travel Assistant -->
     <string name="assistant_title">AI Travel Assistant</string>
@@ -113,15 +195,24 @@
     <string name="assistant_confirm_action">Confirm Action</string>
     <string name="assistant_decline_action">Decline</string>
     <string name="assistant_grounding_notice">Verified provider facts, estimates, and AI suggestions are labeled distinctly. Consequential trip changes require your confirmation.</string>
+    <string name="assistant_send_cd">Send</string>
 
     <!-- Profile -->
     <string name="profile_title">Profile &amp; Preferences</string>
     <string name="profile_language">Language</string>
     <string name="profile_theme">Appearance</string>
+    <string name="profile_theme_system">System</string>
+    <string name="profile_theme_light">Light</string>
+    <string name="profile_theme_dark">Dark</string>
     <string name="profile_currency">Default Currency</string>
     <string name="profile_distance_unit">Distance Units</string>
     <string name="profile_location_privacy">Location &amp; Privacy</string>
+    <string name="profile_foreground_location_title">Foreground Location Only</string>
+    <string name="profile_foreground_location_subtitle">No background tracking. App works fully with manual city search if disabled.</string>
     <string name="profile_favorites">Saved Favorites</string>
+    <string name="profile_favorites_empty">No saved favorites yet. Tap the bookmark icon on any place in Explore.</string>
     <string name="profile_recent_history">Search History &amp; Recent</string>
+    <string name="profile_history_empty">No recent searches.</string>
     <string name="profile_providers_status">Data &amp; Provider Status</string>
+    <string name="profile_version_format">Version %1$s · %2$s</string>
 </resources>

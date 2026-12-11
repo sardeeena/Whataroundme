@@ -156,8 +156,8 @@ object ItineraryConflictDetector {
                                     severity = ConflictSeverity.WARNING,
                                     titleEn = "Tight transfer on Day ${day.dayNumber}",
                                     titleAr = "وقت انتقال ضيق في اليوم ${day.dayNumber}",
-                                    detailEn = "${(distMeters / 1000.0).let { "%.1f".format(it) }} km from ${curr.title} to ${next.title} with only $gapMinutes min gap (est. ~$requiredMinutes min needed).",
-                                    detailAr = "المسافة ${(distMeters / 1000.0).let { "%.1f".format(it) }} كم بين ${curr.title} و${next.title} بفاصل $gapMinutes دقيقة فقط."
+                                    detailEn = "${String.format(java.util.Locale.US, "%.1f", distMeters / 1000.0)} km from ${curr.title} to ${next.title} with only $gapMinutes min gap (est. ~$requiredMinutes min needed).",
+                                    detailAr = "المسافة ${String.format(java.util.Locale.US, "%.1f", distMeters / 1000.0)} كم بين ${curr.title} و${next.title} بفاصل $gapMinutes دقيقة فقط."
                                 )
                             )
                         }
@@ -181,6 +181,6 @@ object ItineraryConflictDetector {
         val clamped = minutes.coerceIn(0, 1439)
         val h = clamped / 60
         val m = clamped % 60
-        return "%02d:%02d".format(h, m)
+        return String.format(java.util.Locale.US, "%02d:%02d", h, m)
     }
 }

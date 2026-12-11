@@ -16,6 +16,7 @@ import com.example.core.model.PlaceCategory
 import com.example.core.model.PlaceProviderReference
 import com.example.core.model.RecentView
 import com.example.core.model.SearchHistory
+import com.example.core.model.TravelCompanion
 import com.example.core.model.TravelNote
 import com.example.core.model.Trip
 import com.example.core.model.TripDay
@@ -214,6 +215,9 @@ fun Booking.toEntity(): BookingEntity = BookingEntity(
 
 fun TravelNoteEntity.toDomain() = TravelNote(id, tripId, title, content, updatedAtEpochMs)
 fun TravelNote.toEntity() = TravelNoteEntity(id, tripId, title, content, updatedAtEpochMs)
+
+fun TravelCompanionEntity.toDomain() = TravelCompanion(id, tripId, name, isChild)
+fun TravelCompanion.toEntity() = TravelCompanionEntity(id, tripId, name, isChild)
 
 fun FavoriteEntity.toDomain() = Favorite(id, targetId, targetType, title, subtitle, latitude, longitude, providerId, savedAtEpochMs)
 fun Favorite.toEntity() = FavoriteEntity(id, targetId, targetType, title, subtitle, latitude, longitude, providerId, savedAtEpochMs)

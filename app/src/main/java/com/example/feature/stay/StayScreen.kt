@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.common.DateUtils
 import com.example.core.common.EgyptianDestinations
 import com.example.core.common.GeoUtils
 import com.example.core.common.IntentActions
@@ -258,8 +259,8 @@ fun StayScreen(
             } else if (state.accommodations.isEmpty() && !state.isLoading) {
                 EmptyStatePanel(
                     icon = Icons.Outlined.Hotel,
-                    title = if (language == AppLanguage.ARABIC) "لم يتم العثور على أماكن إقامة" else "No properties matched",
-                    subtitle = state.errorMessage ?: "Try another Egyptian destination or broaden filters.",
+                    title = stringResource(R.string.stay_empty_title),
+                    subtitle = state.errorMessage ?: stringResource(R.string.stay_empty_subtitle),
                     action = {
                         Button(onClick = { viewModel.searchStays() }) {
                             Text(stringResource(R.string.action_retry))
@@ -294,6 +295,8 @@ fun StayScreen(
             var adults by remember { mutableStateOf(state.filter.adults) }
             var children by remember { mutableStateOf(state.filter.children) }
             var rooms by remember { mutableStateOf(state.filter.rooms) }
+            var dateValidationError by remember { mutableStateOf<String?>(null) }
+            val invalidDatesMessage = stringResource(R.string.validation_invalid_dates)
 
             Column(
                 modifier = Modifier
@@ -305,7 +308,7 @@ fun StayScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = checkIn,
-                        onValueChange = { checkIn = it },
+                        onValueChange = { checkIn = it; dateValidationError = null },
                         label = { Text(stringResource(R.string.stay_check_in)) },
                         leadingIcon = { Icon(Icons.Outlined.CalendarToday, null) },
                         singleLine = true,
@@ -313,7 +316,7 @@ fun StayScreen(
                     )
                     OutlinedTextField(
                         value = checkOut,
-                        onValueChange = { checkOut = it },
+                        onValueChange = { checkOut = it; dateValidationError = null },
                         label = { Text(stringResource(R.string.stay_check_out)) },
                         leadingIcon = { Icon(Icons.Outlined.DateRange, null) },
                         singleLine = true,
@@ -321,11 +324,15 @@ fun StayScreen(
                     )
                 }
 
+                dateValidationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+
                 StepperRow(stringResource(R.string.stay_adults), adults, 1, 12) { adults = it }
                 StepperRow(stringResource(R.string.stay_children), children, 0, 8) { children = it }
                 StepperRow(stringResource(R.string.stay_rooms), rooms, 1, 6) { rooms = it }
 
-                Text("Amenities", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.stay_amenities_title), style = MaterialTheme.typography.titleSmall)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -341,10 +348,20 @@ fun StayScreen(
 
                 Button(
                     onClick = {
-                        viewModel.updateDates(checkIn, checkOut)
-                        viewModel.updateOccupancy(adults, children, rooms)
-                        viewModel.searchStays()
-                        showFilterSheet = false
+                        val cIn = checkIn.trim()
+                        val cOut = checkOut.trim()
+                        val bothBlank = cIn.isBlank() && cOut.isBlank()
+                        val bothValid = DateUtils.parseEpochDay(cIn) != null &&
+                            DateUtils.parseEpochDay(cOut) != null &&
+                            !DateUtils.isBefore(cOut, cIn)
+                        if (!bothBlank && !bothValid) {
+                            dateValidationError = invalidDatesMessage
+                        } else {
+                            viewModel.updateDates(cIn, cOut)
+                            viewModel.updateOccupancy(adults, children, rooms)
+                            viewModel.searchStays()
+                            showFilterSheet = false
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -553,7 +570,7 @@ private fun AccommodationCard(
                 FilledTonalButton(onClick = onOpenPartner) {
                     Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (language == AppLanguage.ARABIC) "الأسعار لدى الشريك" else "Partner Rates")
+                    Text(stringResource(R.string.stay_partner_rates_cta))
                 }
             }
         }
@@ -573,11 +590,11 @@ private fun StepperRow(label: String, value: Int, min: Int, max: Int, onChange: 
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (value > min) onChange(value - 1) }) {
-                Icon(Icons.Rounded.Remove, contentDescription = "Decrease $label")
+                Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.stay_decrease_cd, label))
             }
             Text(value.toString(), style = MaterialTheme.typography.titleMedium)
             IconButton(onClick = { if (value < max) onChange(value + 1) }) {
-                Icon(Icons.Rounded.Add, contentDescription = "Increase $label")
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.stay_increase_cd, label))
             }
         }
     }
@@ -596,6 +613,10 @@ fun RecordExternalBookingDialog(
     var provider by remember { mutableStateOf(defaultProvider) }
     var reference by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val requiredProviderError = stringResource(R.string.validation_required_provider)
+    val invalidAmountError = stringResource(R.string.validation_invalid_amount)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -606,7 +627,7 @@ fun RecordExternalBookingDialog(
                 HonestDisclosureBanner(text = stringResource(R.string.booking_external_notice))
                 OutlinedTextField(
                     value = provider,
-                    onValueChange = { provider = it },
+                    onValueChange = { provider = it; validationError = null },
                     label = { Text(stringResource(R.string.booking_provider_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -620,7 +641,7 @@ fun RecordExternalBookingDialog(
                 )
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it },
+                    onValueChange = { amount = it; validationError = null },
                     label = { Text("${stringResource(R.string.booking_price_amount)} ($defaultCurrency)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -637,10 +658,24 @@ fun RecordExternalBookingDialog(
                         }
                     }
                 }
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(selectedTripId, provider, reference, amount) }) {
+            Button(onClick = {
+                val cleanProvider = provider.trim()
+                val amountTrim = amount.trim()
+                val parsedAmount = if (amountTrim.isBlank()) null else amountTrim.toDoubleOrNull()
+                val invalidAmount = amountTrim.isNotBlank() &&
+                    (parsedAmount == null || !parsedAmount.isFinite() || parsedAmount < 0.0)
+                when {
+                    cleanProvider.isBlank() -> validationError = requiredProviderError
+                    invalidAmount -> validationError = invalidAmountError
+                    else -> onSave(selectedTripId, cleanProvider, reference.trim(), amountTrim)
+                }
+            }) {
                 Text(stringResource(R.string.action_save))
             }
         },

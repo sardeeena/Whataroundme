@@ -333,4 +333,93 @@ class NetworkReliabilityTest {
         assertEquals(AppCheckProviderMode.NONE, releaseStatus.appCheckMode)
         assertFalse(releaseStatus.hasDebugTokenExtra)
     }
+
+    @Test
+    fun `network client declares dedicated OSM-compliant User-Agent header`() {
+        val ua = com.example.core.network.NetworkClients.USER_AGENT
+        assertTrue(ua.startsWith("WhatAroundMe-Android/"))
+        assertTrue(ua.contains("https://github.com/sardeeena/Whataroundme"))
+    }
+
+    @Test
+    fun `ai assistant dispatchGroundedTools surfaces explicit cached offline fallback and provider error statuses`() = runTest {
+        val osmOk = zeroThrottleProvider(clientWithHandler { url ->
+            when {
+                url.contains("photon.komoot.io") -> jsonResponse(
+                    url,
+                    200,
+                    """{"features":[{"geometry":{"coordinates":[31.2336,30.0478]},"properties":{"osm_id":88,"osm_type":"N","name":"Cairo Tower","osm_key":"tourism","osm_value":"attraction"}}]}"""
+                )
+                else -> jsonResponse(url, 200, "[]")
+            }
+        })
+        val placeRepoWarm = PlaceRepository(osmOk, db.discoveryLocalDao())
+        placeRepoWarm.searchText("Cairo Tower", GeoPoint(30.04, 31.23), null)
+
+        val failingOsm = zeroThrottleProvider(clientWithHandler { url ->
+            jsonResponse(url, 503, "{}")
+        })
+        val failingPlaceRepo = PlaceRepository(failingOsm, db.discoveryLocalDao())
+        val failingStayProvider = object : com.example.core.providers.AccommodationProvider {
+            override val providerId = "fail_stay"
+            override val displayName = "Fail Stay"
+            override val hasLiveInventoryApi = false
+            override suspend fun searchAccommodations(filter: com.example.core.model.AccommodationSearchFilter) =
+                Result.failure<List<com.example.core.model.Accommodation>>(IOException("Stay network down"))
+            override fun buildAuthorizedPartnerSearchUrl(filter: com.example.core.model.AccommodationSearchFilter, propertyName: String?) =
+                "https://www.booking.com"
+        }
+        val failingExpProvider = object : com.example.core.providers.ExperienceProvider {
+            override val providerId = "fail_exp"
+            override val displayName = "Fail Exp"
+            override val hasLiveBookingApi = false
+            override suspend fun searchExperiences(destinationQuery: String, category: com.example.core.model.ExperienceCategory?, center: GeoPoint?, limit: Int) =
+                Result.failure<List<com.example.core.model.Experience>>(IOException("Experience timeout"))
+            override fun buildExternalDiscoveryUrl(destinationQuery: String, activityQuery: String?) =
+                "https://www.getyourguide.com"
+        }
+
+        val aiRepo = AiTravelAssistantRepository(
+            placeRepository = failingPlaceRepo,
+            stayRepository = StayRepository(failingStayProvider),
+            experienceRepository = ExperienceRepository(failingExpProvider),
+            routingProvider = OsrmRoutingProvider(clientWithHandler { url -> jsonResponse(url, 500, "{}") }),
+            tripRepository = TripRepository(db.tripDao())
+        )
+
+        val plan = org.json.JSONObject(
+            """
+            {
+              "destinationQuery":"Cairo",
+              "searchPlacesQuery":"attraction",
+              "searchAccommodations":true,
+              "searchExperiencesQuery":"historical",
+              "calculateRouteBetweenStops":true,
+              "inspectActiveTrip":false,
+              "proposedMutationType":"CREATE_TRIP",
+              "proposedDaysCount":2,
+              "proposedBudget":"NaN"
+            }
+            """.trimIndent()
+        )
+        val output = aiRepo.dispatchGroundedTools(
+            plan = plan,
+            activeTrip = null,
+            currentLocation = null,
+            destinationQuery = "Cairo",
+            matchedDest = com.example.core.common.EgyptianDestinations.findById("cairo"),
+            searchCenter = GeoPoint(30.04, 31.23),
+            preferredCurrency = "EGP"
+        )
+
+        val results = output.toolResultsJson
+        assertTrue(results.getString("placesStatus").startsWith("cached_offline_fallback"))
+        assertEquals(1, output.places.size)
+        assertTrue(results.getString("staysStatus").startsWith("error:"))
+        assertTrue(results.getString("experiencesStatus").startsWith("error:"))
+        // Non-finite proposedBudget falls back safely to 20000.0
+        val action = output.pendingAction as com.example.data.repository.PendingAssistantAction.CreateTripProposal
+        assertEquals(20000.0, action.budget, 0.01)
+    }
 }
+

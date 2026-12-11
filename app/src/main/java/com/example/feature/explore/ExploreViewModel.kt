@@ -15,6 +15,7 @@ import com.example.core.model.SearchHistory
 import com.example.core.model.Trip
 import com.example.core.model.TripDay
 import com.example.data.repository.PlaceRepository
+import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.TripRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,6 +23,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -53,7 +57,8 @@ data class ExploreUiState(
 class ExploreViewModel(
     private val placeRepository: PlaceRepository,
     private val tripRepository: TripRepository,
-    private val locationTracker: LocationTracker
+    private val locationTracker: LocationTracker,
+    private val preferencesRepository: PreferencesRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -76,11 +81,43 @@ class ExploreViewModel(
 
     init {
         loadInitialDiscovery()
+        observeLocationPreference()
+    }
+
+    private fun observeLocationPreference() {
+        val repo = preferencesRepository ?: return
+        viewModelScope.launch {
+            repo.preferences
+                .map { it.allowForegroundLocation }
+                .distinctUntilChanged()
+                .collect { allowed ->
+                    if (!allowed) {
+                        _uiState.update {
+                            it.copy(
+                                userLocation = null,
+                                locationPermissionDeniedBanner = false
+                            )
+                        }
+                    }
+                }
+        }
     }
 
     private fun loadInitialDiscovery() {
         viewModelScope.launch {
-            if (locationTracker.hasLocationPermission()) {
+            val prefs = preferencesRepository?.preferences?.first()
+            val prefDest = prefs?.defaultDestinationId?.let { EgyptianDestinations.findById(it) }
+            if (prefDest != null) {
+                _uiState.update {
+                    it.copy(
+                        selectedDestination = prefDest,
+                        mapCenter = prefDest.center,
+                        mapZoom = prefDest.defaultZoom
+                    )
+                }
+            }
+            val allowLocation = prefs?.allowForegroundLocation ?: true
+            if (allowLocation && locationTracker.hasLocationPermission()) {
                 val loc = locationTracker.getCurrentLocation()
                 if (loc != null) {
                     _uiState.update {
@@ -95,7 +132,7 @@ class ExploreViewModel(
                     return@launch
                 }
             }
-            // Fallback gracefully to default launch destination (Hurghada)
+            // Fallback gracefully to preferred or default launch destination (Hurghada)
             searchCategory(PlaceCategory.ATTRACTION)
         }
     }
@@ -114,6 +151,16 @@ class ExploreViewModel(
 
     fun centerOnUserLocation() {
         viewModelScope.launch {
+            val allowLocation = preferencesRepository?.preferences?.first()?.allowForegroundLocation ?: true
+            if (!allowLocation) {
+                _uiState.update {
+                    it.copy(
+                        userLocation = null,
+                        errorMessage = "Foreground location is disabled in Profile > Location & Privacy. Use manual search or re-enable it there."
+                    )
+                }
+                return@launch
+            }
             val loc = locationTracker.getCurrentLocation()
             if (loc != null) {
                 _uiState.update {

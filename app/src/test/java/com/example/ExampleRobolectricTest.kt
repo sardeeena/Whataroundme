@@ -7,13 +7,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.database.WhatAroundMeDatabase
@@ -68,6 +78,7 @@ import com.example.core.security.FirebaseRuntimeRegistry
 import com.example.feature.tripplanner.BookingRecordCard
 import com.example.feature.tripplanner.TripPlannerViewModel
 import com.example.feature.tripplanner.TripsScreen
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -163,8 +174,22 @@ class ExampleRobolectricTest {
         expRepo = ExperienceRepository(fakeExpProvider)
     }
 
+    private var viewModelStore = ViewModelStore()
+
+    private inline fun <reified T : ViewModel> testViewModel(crossinline creator: () -> T): T {
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <V : ViewModel> create(modelClass: Class<V>): V = creator() as V
+        }
+        return ViewModelProvider(viewModelStore, factory)[T::class.java]
+    }
+
     @After
     fun teardown() {
+        viewModelStore.clear()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        Thread.sleep(50L)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
         FirebaseRuntimeRegistry.resetForTesting()
         db.close()
     }
@@ -207,7 +232,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `explore screen renders map fallback search destination chips and opens place details`() {
-        val vm = ExploreViewModel(placeRepo, tripRepo, locationTracker)
+        val vm = testViewModel { ExploreViewModel(placeRepo, tripRepo, locationTracker) }
         composeTestRule.setContent {
             WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
                 ExploreScreen(
@@ -242,7 +267,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `stay screen displays properties and honest partner notice`() {
-        val vm = StayViewModel(stayRepo, tripRepo, bookingRepo)
+        val vm = testViewModel { StayViewModel(stayRepo, tripRepo, bookingRepo) }
         composeTestRule.setContent {
             WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
                 StayScreen(
@@ -263,7 +288,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `experiences screen displays operator card and destination input`() {
-        val vm = ExperiencesViewModel(expRepo, tripRepo, bookingRepo)
+        val vm = testViewModel { ExperiencesViewModel(expRepo, tripRepo, bookingRepo) }
         composeTestRule.setContent {
             WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
                 ExperiencesScreen(
@@ -282,7 +307,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `trips screen creates new trip in Room and displays it`() {
-        val vm = TripPlannerViewModel(tripRepo, bookingRepo, OsrmRoutingProvider())
+        val vm = testViewModel { TripPlannerViewModel(tripRepo, bookingRepo, OsrmRoutingProvider()) }
         composeTestRule.setContent {
             WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
                 TripsScreen(
@@ -307,7 +332,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `profile screen renders Arabic RTL layout cleanly`() {
-        val profileVm = ProfileViewModel(PreferencesRepository(context), placeRepo, DefaultProviderStatusCatalog())
+        val profileVm = testViewModel { ProfileViewModel(PreferencesRepository(context), placeRepo, DefaultProviderStatusCatalog()) }
         val arConfig = Configuration(context.resources.configuration).apply {
             setLocale(Locale.forLanguageTag("ar"))
         }
@@ -332,7 +357,7 @@ class ExampleRobolectricTest {
     fun `travel assistant screen renders grounded prompt UI and unavailable disclosure when firebase unconfigured`() {
         FirebaseRuntimeRegistry.resetForTesting()
         val aiRepo = AiTravelAssistantRepository(placeRepo, stayRepo, expRepo, OsrmRoutingProvider(), tripRepo)
-        val assistantVm = TravelAssistantViewModel(aiRepo, tripRepo, locationTracker)
+        val assistantVm = testViewModel { TravelAssistantViewModel(aiRepo, tripRepo, locationTracker) }
 
         composeTestRule.setContent {
             WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
@@ -386,6 +411,149 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("User-reported · Unverified by provider").assertIsDisplayed()
     }
 
+    @Test
+    fun `profileViewModel providerStatuses reacts live when FirebaseRuntimeRegistry state changes`() {
+        FirebaseRuntimeRegistry.resetForTesting()
+        val profileVm = testViewModel { ProfileViewModel(PreferencesRepository(context), placeRepo, DefaultProviderStatusCatalog()) }
+        composeTestRule.setContent {
+            WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
+                ProfileScreen(viewModel = profileVm)
+            }
+        }
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertFalse(profileVm.providerStatuses.value.first { it.providerId == "firebase_ai_logic" }.isEnabled)
+
+        FirebaseRuntimeRegistry.overrideForTesting(
+            com.example.core.security.FirebaseRuntimeStatus(
+                state = com.example.core.security.FirebaseAvailabilityState.CONFIGURED_AND_INITIALIZED,
+                isConfigResourcePresent = true,
+                isDefaultAppInitialized = true,
+                isAppCheckInstalled = true,
+                appCheckMode = com.example.core.security.AppCheckProviderMode.DEBUG_FACTORY,
+                diagnosticSummary = "Gemini AI Logic ready."
+            )
+        )
+        composeTestRule.waitUntil(3_000L) {
+            profileVm.providerStatuses.value.first { it.providerId == "firebase_ai_logic" }.isEnabled
+        }
+        org.junit.Assert.assertTrue(profileVm.providerStatuses.value.first { it.providerId == "firebase_ai_logic" }.isEnabled)
+    }
+
+    @Test
+    fun `exploreViewModel enforces allowForegroundLocation preference when disabled`() {
+        val prefsRepo = PreferencesRepository(context)
+        runBlocking { prefsRepo.setAllowForegroundLocation(false) }
+
+        val vm = testViewModel { ExploreViewModel(placeRepo, tripRepo, locationTracker, prefsRepo) }
+        composeTestRule.setContent {
+            WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
+                ExploreScreen(
+                    viewModel = vm,
+                    mapRepository = mapRepo,
+                    language = AppLanguage.ENGLISH,
+                    distanceUnit = DistanceUnit.KILOMETERS,
+                    isDarkTheme = true,
+                    onOpenAssistant = {}
+                )
+            }
+        }
+        composeTestRule.waitUntil(5_000L) {
+            vm.uiState.value.places.isNotEmpty() && !vm.uiState.value.isLoading
+        }
+        vm.centerOnUserLocation()
+        composeTestRule.waitUntil(5_000L) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            vm.uiState.value.errorMessage != null
+        }
+
+        org.junit.Assert.assertNull(vm.uiState.value.userLocation)
+        org.junit.Assert.assertFalse(vm.uiState.value.locationPermissionDeniedBanner)
+        org.junit.Assert.assertTrue(
+            "Expected Profile notice but got: ${vm.uiState.value.errorMessage}",
+            vm.uiState.value.errorMessage?.contains("Profile", ignoreCase = true) == true
+        )
+    }
+
+    @Test
+    fun `tripDetailScreen shows 5 tabs, edits trip details, adds companion and note, and confirms deletions`() {
+        val created = runBlocking {
+            tripRepo.createTrip(
+                name = "Dahab Retreat",
+                destinationNames = listOf("Dahab"),
+                startDateIso = "2026-12-20",
+                endDateIso = "2026-12-21",
+                adults = 2,
+                children = 0,
+                totalBudget = 14_000.0,
+                currency = "EGP",
+                preferences = "Snorkeling",
+                notes = "Pack fins"
+            )
+        }
+        val vm = testViewModel { TripPlannerViewModel(tripRepo, bookingRepo, OsrmRoutingProvider()) }
+
+        composeTestRule.setContent {
+            WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
+                com.example.feature.tripplanner.TripDetailScreen(
+                    tripId = created.id,
+                    viewModel = vm,
+                    mapRepository = mapRepo,
+                    language = AppLanguage.ENGLISH,
+                    distanceUnit = DistanceUnit.KILOMETERS,
+                    isDarkTheme = true,
+                    onBack = {},
+                    onOpenAssistantForTrip = {}
+                )
+            }
+        }
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithText("Dahab Retreat").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Edit trip title via TopAppBar button
+        composeTestRule.onNodeWithTag("edit_trip_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("trip_name_input").performTextReplacement("Dahab Retreat 2026")
+        composeTestRule.onNodeWithTag("confirm_create_trip_button").performClick()
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithText("Dahab Retreat 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Switch to Notes tab and add Companion + Travel Note
+        composeTestRule.onNodeWithTag("trip_tab_notes").performScrollTo().performClick()
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithTag("add_companion_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("add_companion_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("companion_name_input").performTextInput("Nadia")
+        composeTestRule.onNodeWithTag("confirm_add_companion_button").performClick()
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithText("Nadia").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeTestRule.onNodeWithTag("add_note_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("note_title_input").performTextInput("Blue Hole")
+        composeTestRule.onNodeWithTag("note_content_input").performTextInput("Arrive by 08:00 AM")
+        composeTestRule.onNodeWithTag("confirm_add_note_button").performClick()
+        composeTestRule.waitUntil(5_000L) {
+            runBlocking { tripRepo.getNotesSync(created.id).any { it.title == "Blue Hole" } }
+        }
+        val savedNote = runBlocking { tripRepo.getNotesSync(created.id).first { it.title == "Blue Hole" } }
+        composeTestRule.onNodeWithTag("trip_notes_list").performScrollToNode(hasText("Blue Hole"))
+        composeTestRule.onNodeWithText("Blue Hole").assertIsDisplayed()
+
+        // Tapping delete shows confirmation dialog and keeps note until confirmed
+        composeTestRule.onNodeWithTag("delete_note_${savedNote.id}").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.trip_note_delete_confirm, "Blue Hole")).assertIsDisplayed()
+        composeTestRule.onNode(hasText(context.getString(R.string.action_delete)) and hasClickAction()).performClick()
+        composeTestRule.waitUntil(5_000L) {
+            runBlocking { tripRepo.getNotesSync(created.id).isEmpty() }
+        }
+    }
+
     private fun samplePlaces() = listOf(
         Place(
             id = "p1",
@@ -400,3 +568,4 @@ class ExampleRobolectricTest {
         )
     )
 }
+

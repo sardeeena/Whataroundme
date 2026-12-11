@@ -245,4 +245,65 @@ class UnitTests {
         assertTrue(res.isFailure)
         assertNotNull(res.exceptionOrNull()?.message)
     }
+
+    @Test
+    fun `trip planner engine formats times and tight transfer distances using Locale US digits regardless of device locale`() {
+        val previousLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+
+            assertEquals("09:05", com.example.data.repository.ItineraryConflictDetector.formatMinutes(9 * 60 + 5))
+
+            val cairo = GeoPoint(30.0444, 31.2357)
+            val alex = GeoPoint(31.2001, 29.9187)
+            val trip = Trip(
+                id = "t_locale",
+                name = "Locale Test",
+                startDateIso = "2026-12-20",
+                endDateIso = "2026-12-21",
+                createdAtEpochMs = 1L,
+                updatedAtEpochMs = 1L
+            )
+            val day = TripDay("d_loc", "t_locale", 1, "2026-12-20")
+            val items = listOf(
+                ItineraryItem(
+                    id = "l1",
+                    tripId = "t_locale",
+                    dayId = "d_loc",
+                    title = "Cairo Spot",
+                    type = ItineraryItemType.ATTRACTION,
+                    startTimeMinutes = 9 * 60,
+                    endTimeMinutes = 10 * 60,
+                    latitude = cairo.latitude,
+                    longitude = cairo.longitude
+                ),
+                ItineraryItem(
+                    id = "l2",
+                    tripId = "t_locale",
+                    dayId = "d_loc",
+                    title = "Alexandria Spot",
+                    type = ItineraryItemType.ATTRACTION,
+                    startTimeMinutes = 10 * 60 + 10,
+                    endTimeMinutes = 12 * 60,
+                    latitude = alex.latitude,
+                    longitude = alex.longitude
+                )
+            )
+            val transferConflict = com.example.data.repository.ItineraryConflictDetector
+                .detect(trip, listOf(day), items)
+                .first { it.id.startsWith("travel_time_") }
+
+            assertTrue(
+                "Expected ASCII decimal point in EN detail '${transferConflict.detailEn}'",
+                Regex("""\d+\.\d km""").containsMatchIn(transferConflict.detailEn)
+            )
+            assertTrue(
+                "Expected ASCII decimal point in AR detail '${transferConflict.detailAr}'",
+                Regex("""\d+\.\d كم""").containsMatchIn(transferConflict.detailAr)
+            )
+        } finally {
+            java.util.Locale.setDefault(previousLocale)
+        }
+    }
 }
+

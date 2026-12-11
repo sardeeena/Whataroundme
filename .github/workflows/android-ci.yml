@@ -60,6 +60,9 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
+      - name: Compile instrumentation tests (androidTest)
+        run: ./gradlew :app:compileDebugAndroidTestKotlin --stacktrace
+
       - name: Upload unit test results
         if: always()
         uses: actions/upload-artifact@v4

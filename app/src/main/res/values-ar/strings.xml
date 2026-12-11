@@ -44,6 +44,16 @@
     <string name="explore_location_denied_notice">تم رفض إذن الموقع. يمكنك البحث عن أي مدينة أو تحريك الخريطة يدوياً.</string>
     <string name="explore_grant_location">تفعيل GPS</string>
     <string name="explore_attribution_osm">بيانات الخريطة © مساهمو OpenStreetMap · التصميم © OpenFreeMap</string>
+    <string name="explore_history_cd">سجل البحث</string>
+    <string name="explore_recent_searches">عمليات البحث الأخيرة</string>
+    <string name="explore_sort_nearest">الأقرب</string>
+    <string name="explore_sort_relevant">الأكثر صلة</string>
+    <string name="explore_toggle_sheet_cd">تبديل لوحة النتائج</string>
+    <string name="explore_hours_format">ساعات العمل: %1$s</string>
+    <string name="explore_no_trips_prompt">أنشئ رحلة في "رحلاتي" أولاً، ثم أضف الأماكن مباشرة إلى أي يوم.</string>
+    <string name="explore_picker_trip_label">الرحلة:</string>
+    <string name="explore_picker_day_label">اليوم:</string>
+    <string name="explore_day_label">اليوم %1$d</string>
 
     <!-- Stay -->
     <string name="stay_title">الإقامة</string>
@@ -58,6 +68,12 @@
     <string name="stay_open_partner_booking">البحث لدى الشركاء</string>
     <string name="stay_record_external_booking">تسجيل حجز خارجي</string>
     <string name="stay_availability_unverified">التوافر الفوري يتطلب ربط واجهة الشريك</string>
+    <string name="stay_empty_title">لم يتم العثور على أماكن إقامة</string>
+    <string name="stay_empty_subtitle">جرّب وجهة مصرية أخرى أو وسّع نطاق التصفية.</string>
+    <string name="stay_amenities_title">المرافق</string>
+    <string name="stay_partner_rates_cta">الأسعار لدى الشريك</string>
+    <string name="stay_decrease_cd">إنقاص %1$s</string>
+    <string name="stay_increase_cd">زيادة %1$s</string>
 
     <!-- Experiences -->
     <string name="experiences_title">الرحلات والتجارب</string>
@@ -69,15 +85,26 @@
     <string name="experiences_inclusions">يشمل</string>
     <string name="experiences_exclusions">لا يشمل</string>
     <string name="experiences_age_limit">قيود العمر</string>
+    <string name="experiences_empty_title">لم يتم العثور على تجارب</string>
+    <string name="experiences_empty_subtitle">اختر وجهة أخرى أو امسح مرشح الفئة.</string>
+    <string name="experiences_operator_format">المنظم: %1$s</string>
+    <string name="experiences_partner_check_full">استكشاف التوافر والأسعار على GetYourGuide</string>
+    <string name="experiences_partner_check_short">بحث الشركاء</string>
+    <string name="experiences_tel_format">هاتف: %1$s</string>
 
     <!-- Trip Planner -->
     <string name="trips_title">رحلاتي</string>
     <string name="trips_create">رحلة جديدة</string>
+    <string name="trips_edit">تعديل الرحلة</string>
     <string name="trips_tab_upcoming">القادمة</string>
     <string name="trips_tab_active">الحالية</string>
     <string name="trips_tab_past">السابقة / المؤرشفة</string>
     <string name="trips_empty_title">لا توجد رحلات مخططة بعد</string>
     <string name="trips_empty_subtitle">أنشئ رحلة يدوياً أو اطلب من مساعد السفر الذكي تنظيم برنامجك اليومي.</string>
+    <string name="trips_delete_confirm">هل تريد حذف "%1$s" وجميع عناصر البرنامج والمرافقين والمصروفات والملاحظات؟</string>
+    <string name="trips_duplicate_cd">تكرار الرحلة</string>
+    <string name="trips_archive_cd">أرشفة الرحلة</string>
+    <string name="trip_name_placeholder">مثال: رحلة البحر الأحمر</string>
     <string name="trip_name_label">اسم الرحلة</string>
     <string name="trip_destinations_label">الوجهات (مفصولة بفاصلة)</string>
     <string name="trip_start_date">تاريخ البداية</string>
@@ -87,16 +114,66 @@
     <string name="trip_preferences_label">تفضيلات السفر</string>
     <string name="trip_notes_label">ملاحظات</string>
     <string name="trip_tab_itinerary">البرنامج</string>
-    <string name="trip_tab_map">خريطة الرحلة</string>
+    <string name="trip_tab_map">الخريطة</string>
     <string name="trip_tab_budget">الميزانية</string>
     <string name="trip_tab_bookings">الحجوزات</string>
+    <string name="trip_tab_notes">الملاحظات</string>
     <string name="trip_conflicts_header">تنبيهات الجدول</string>
     <string name="trip_calculate_route">حساب مسار اليوم</string>
+    <string name="trip_loading">جاري تحميل الرحلة…</string>
+    <string name="trip_day_add_item">إضافة نشاط</string>
+    <string name="trip_day_empty">لا توجد محطات مجدولة لهذا اليوم بعد. أضف أماكن من الاستكشاف أو الإقامة أو التجارب أو اضغط إضافة نشاط.</string>
+    <string name="trip_map_full">الرحلة كاملة</string>
+    <string name="trip_route_minutes_format">%1$s · %2$d دقيقة</string>
+    <string name="trip_route_fallback_label">تقدير خط مستقيم</string>
+    <string name="trip_route_osrm_label">مسار طريق OSRM</string>
+    <string name="trip_move_up_cd">نقل لأعلى</string>
+    <string name="trip_move_down_cd">نقل لأسفل</string>
+    <string name="trip_move_day_cd">نقل إلى يوم آخر</string>
+    <string name="trip_move_to_day_title">نقل "%1$s" إلى يوم</string>
+    <string name="trip_item_add_title">إضافة محطة للبرنامج</string>
+    <string name="trip_item_edit_title">تعديل محطة البرنامج</string>
+    <string name="trip_item_title_label">العنوان</string>
+    <string name="trip_item_start_hr_label">البداية (0-23 ساعة)</string>
+    <string name="trip_item_end_hr_label">النهاية (0-23 ساعة)</string>
+    <string name="trip_item_meeting_label">نقطة التجمع (اختياري)</string>
+    <string name="trip_item_cost_label">التكلفة التقديرية (%1$s)</string>
+    <string name="trip_item_delete_confirm">هل تريد إزالة "%1$s" من برنامج هذا اليوم؟</string>
+    <string name="trip_budget_overview_format">ملخص الميزانية (%1$s)</string>
+    <string name="trip_expenses_count_format">المصروفات (%1$d)</string>
+    <string name="trip_add_expense">إضافة مصروف</string>
+    <string name="trip_add_expense_title">إضافة مصروف للرحلة</string>
+    <string name="trip_expense_title_label">عنوان المصروف</string>
+    <string name="trip_expense_amount_label">المبلغ (%1$s)</string>
+    <string name="trip_expense_delete_confirm">هل تريد حذف المصروف "%1$s"؟</string>
     <string name="trip_budget_estimated">تقديري</string>
     <string name="trip_budget_confirmed">مؤكد</string>
     <string name="trip_budget_actual">فعلي</string>
     <string name="trip_budget_remaining">المتبقي</string>
     <string name="trip_budget_per_person">التقدير للفرد</string>
+    <string name="trip_companions_header_format">المرافقون (%1$d)</string>
+    <string name="trip_companions_add">إضافة مرافق</string>
+    <string name="trip_companions_empty">لا يوجد مرافقون مسجلون بعد. أضف أسماء المسافرين لتنظيم المجموعة.</string>
+    <string name="trip_companion_name_label">اسم المرافق</string>
+    <string name="trip_companion_child_label">مسافر طفل</string>
+    <string name="trip_companion_adult_badge">بالغ</string>
+    <string name="trip_companion_child_badge">طفل</string>
+    <string name="trip_companion_delete_confirm">هل تريد إزالة المرافق "%1$s"؟</string>
+    <string name="trip_notes_header_format">ملاحظات السفر (%1$d)</string>
+    <string name="trip_notes_overview_label">تفضيلات وملاحظات الرحلة العامة</string>
+    <string name="trip_notes_add">إضافة ملاحظة</string>
+    <string name="trip_notes_empty">لا توجد ملاحظات سفر بعد. احفظ تذكيرات التأكيد أو قوائم الأمتعة أو تفاصيل الالتقاء.</string>
+    <string name="trip_note_title_label">عنوان الملاحظة</string>
+    <string name="trip_note_content_label">تفاصيل الملاحظة</string>
+    <string name="trip_note_delete_confirm">هل تريد حذف ملاحظة السفر "%1$s"؟</string>
+
+    <!-- Validation -->
+    <string name="validation_required_name">يرجى إدخال اسم غير فارغ.</string>
+    <string name="validation_invalid_dates">أدخل تواريخ صحيحة بصيغة YYYY-MM-DD بحيث يكون تاريخ النهاية في أو بعد البداية.</string>
+    <string name="validation_invalid_amount">أدخل رقماً صحيحاً غير سالب.</string>
+    <string name="validation_invalid_hours">يجب أن تكون الساعات بين 0 و23، وساعة النهاية بعد أو مساوية للبداية.</string>
+    <string name="validation_required_note">أدخل عنواناً أو محتوى للملاحظة.</string>
+    <string name="validation_required_provider">أدخل اسم المزود أو المنظم.</string>
 
     <!-- Bookings -->
     <string name="booking_external_notice">تتم الحجوزات الخارجية خارج تطبيق What around me? وتُحفظ كسجلات مُبلّغ عنها من المستخدم ما لم يؤكدها مزود حجز مدمج.</string>
@@ -105,6 +182,11 @@
     <string name="booking_reference_code">رقم التأكيد المرجعي</string>
     <string name="booking_price_amount">المبلغ</string>
     <string name="booking_status_label">الحالة</string>
+    <string name="booking_ref_label">المرجع:</string>
+    <string name="booking_draft_label">مسودة</string>
+    <string name="booking_complete_action">إكمال</string>
+    <string name="booking_cancel_confirm">هل تريد وضع علامة ملغى على الحجز "%1$s"؟</string>
+    <string name="booking_delete_confirm">هل تريد حذف سجل الحجز "%1$s"؟</string>
 
     <!-- Travel Assistant -->
     <string name="assistant_title">مساعد السفر الذكي</string>
@@ -113,15 +195,24 @@
     <string name="assistant_confirm_action">تأكيد الإجراء</string>
     <string name="assistant_decline_action">رفض</string>
     <string name="assistant_grounding_notice">يتم التمييز بوضوح بين البيانات الموثقة والتقديرات واقتراحات الذكاء الاصطناعي. التعديلات المهمة تتطلب موافقتك.</string>
+    <string name="assistant_send_cd">إرسال</string>
 
     <!-- Profile -->
     <string name="profile_title">الملف الشخصي والتفضيلات</string>
     <string name="profile_language">اللغة</string>
     <string name="profile_theme">المظهر</string>
+    <string name="profile_theme_system">تلقائي</string>
+    <string name="profile_theme_light">فاتح</string>
+    <string name="profile_theme_dark">داكن</string>
     <string name="profile_currency">العملة الافتراضية</string>
     <string name="profile_distance_unit">وحدات المسافة</string>
     <string name="profile_location_privacy">الموقع والخصوصية</string>
+    <string name="profile_foreground_location_title">الموقع أثناء الاستخدام فقط</string>
+    <string name="profile_foreground_location_subtitle">لا يوجد تتبع في الخلفية. يعمل التطبيق بالكامل عبر البحث اليدوي عن المدن عند التعطيل.</string>
     <string name="profile_favorites">المفضلة المحفوظة</string>
+    <string name="profile_favorites_empty">لا توجد عناصر مفضلة بعد. اضغط على أيقونة الحفظ على أي مكان في استكشف.</string>
     <string name="profile_recent_history">سجل البحث والمشاهدات</string>
+    <string name="profile_history_empty">لا توجد عمليات بحث حديثة.</string>
     <string name="profile_providers_status">حالة المزودين والبيانات</string>
+    <string name="profile_version_format">الإصدار %1$s · %2$s</string>
 </resources>

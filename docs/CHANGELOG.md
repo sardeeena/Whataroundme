@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.3-m8.2] - 2026-12-11
+
+### Completed & Release-Hardened (M8.2 — Full Repository Completion, Release Readiness & Device-Test Hardening)
+- **Release Optimization & ProGuard**: Enabled `isMinifyEnabled = true` and `isShrinkResources = true` for `release` builds (verified via `:app:minifyReleaseWithR8`), commented out unused Coil/Retrofit/Moshi dependencies in `app/build.gradle.kts`, and hardened `app/proguard-rules.pro` for Room, kotlinx.serialization, MapLibre, OkHttp/Conscrypt, Coroutines, and Firebase.
+- **Companions, Notes, Edit Flows & Confirmations**: Completed `TravelCompanionEntity` Room DAO/repository CRUD and atomic duplication copy; added Edit Trip (`updateTripDetails` preserving surviving days and migrating shrunk trailing-day items without FK cascade deletion) and Edit Itinerary Item flows; added 5th **Notes** tab in `TripDetailScreen` with Companions + Travel Notes management; added destructive-action confirmations across items, expenses, companions, notes, and bookings; enforced finite/date/hour validation in repositories and inline dialog errors; surfaced `TripPlannerViewModel.operationError` via `SnackbarHost`.
+- **Localization & Locale Invariance**: Localized all remaining hardcoded strings across Explore, Stay, Experiences, Trip Planner, Bookings, Assistant, and Profile (`values/` + `values-ar/`); enforced `Locale.US` numeric formatting on coordinates, transfer distances, and clock times.
+- **AI, Location & Live Provider Hardening**: Replaced silent `.getOrDefault(emptyList())` swallowing in `AiTravelAssistantRepository` with explicit `placesStatus`/`staysStatus`/`experiencesStatus`/`route` offline-fallback and error statuses; wired `PreferencesRepository` (`allowForegroundLocation` + `defaultDestinationId`) into `ExploreViewModel`; upgraded `ProfileViewModel.providerStatuses` to a reactive `StateFlow`.
+- **Verification & Documentation**: Expanded automated JVM/Robolectric suite to `47` passing tests, replaced placeholder `ExampleInstrumentedTest.kt` with Compose + Room `MainActivity` instrumentation tests (compiled via `:app:compileDebugAndroidTestKotlin`), added `:app:compileDebugAndroidTestKotlin` to CI, and synchronized `README.md` + `docs/`.
+
 ## [1.0.2-m8.1] - 2026-12-11
 
 ### Fixed & Hardened (M8.1 — CI Recovery, Firebase Configuration & Data Integrity)

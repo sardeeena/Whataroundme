@@ -8,15 +8,11 @@
 
 ---
 
-## M8.1 Root Cause & Fix (`Failed to find package 'tools'`)
+## M8.1 / M8.1.1 Root Cause & Fix (`Failed to find package 'tools'` and multiline parsing)
 
-- **Failure Observed in Repo Run**: The initial workflow used `android-actions/setup-android@v3` without explicit SDK `packages`, causing the SDK manager to request the obsolete legacy `tools` package and fail with `"Failed to find package 'tools'"` before Gradle ran.
-- **M8.1 Correction**:
-  - Upgraded to `android-actions/setup-android@v4` (which uses `cmdline-tools` rather than deprecated `tools`).
-  - Explicitly installed the exact packages required by `app/build.gradle.kts` (`compileSdk { version = release(36) { minorApiLevel = 1 } }`):
-    - `platform-tools`
-    - `platforms;android-36.1`
-    - `build-tools;36.0.0`
+- **Run #1 Failure**: `android-actions/setup-android@v3` without explicit SDK `packages` requested the obsolete `tools` package.
+- **Run #2/#3 Failure**: `android-actions/setup-android@v4` splits `packages` by spaces, so a YAML multiline block was parsed as a single token `"platform-tools\nplatforms;android-36.1\nbuild-tools;36.0.0"`.
+- **Verified Workflow Configuration**: Uses `android-actions/setup-android@v4` with single-line `packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'`.
 
 ---
 
@@ -26,21 +22,22 @@ Runs on `ubuntu-latest` with zero required private GitHub Secrets:
 
 1. `actions/checkout@v4`
 2. `actions/setup-java@v4` (`temurin` JDK `21`)
-3. `android-actions/setup-android@v4` (`platform-tools`, `platforms;android-36.1`, `build-tools;36.0.0`)
+3. `android-actions/setup-android@v4` (`packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'`)
 4. `chmod +x ./gradlew`
 5. `gradle/actions/setup-gradle@v4`
 6. `./gradlew :app:testDebugUnitTest --stacktrace` (JVM + Robolectric tests)
-7. `./gradlew :app:lintDebug --stacktrace` (Android Lint)
-8. `./gradlew :app:assembleDebug --stacktrace` (Debug APK assembly)
-9. Artifact uploads (`actions/upload-artifact@v4`):
-   - `test-results-debug` (`if: always()` — preserves failure logs)
-   - `lint-report-debug` (`if: always()` — preserves lint HTML report)
-   - `app-debug-apk` (`if: success()` — uploaded only when tests, lint, and debug assembly all succeed)
+7. `./gradlew :app:compileDebugAndroidTestKotlin --stacktrace` (verifies `androidTest` instrumentation sources compile cleanly)
+8. `./gradlew :app:lintDebug --stacktrace` (Android Lint)
+9. `./gradlew :app:assembleDebug --stacktrace` (Debug APK assembly)
+10. Artifact uploads (`actions/upload-artifact@v4`):
+    - `test-results-debug` (`if: always()` — preserves failure logs)
+    - `lint-report-debug` (`if: always()` — preserves lint HTML report)
+    - `app-debug-apk` (`if: success()` — uploaded only when all checks succeed)
 
 ---
 
 ## Secret & Firebase Considerations for Manual Owner Push
 
 - Ensure `app/google-services.json` and `app/src/main/res/values/firebase_applet_config.xml` from the exported AI Studio archive are included when committing to GitHub (`/.gitignore` does **not** ignore them).
-- Even in offline/derivative forks lacking `app/google-services.json`, debug CI tasks (`testDebugUnitTest`, `lintDebug`, `assembleDebug`) succeed cleanly with `MissingGoogleServicesStrategy.WARN`, whereas release/bundle builds intentionally fail fast (`MissingGoogleServicesStrategy.ERROR`).
+- Even in offline/derivative forks lacking `app/google-services.json`, debug CI tasks (`testDebugUnitTest`, `compileDebugAndroidTestKotlin`, `lintDebug`, `assembleDebug`) succeed cleanly with `MissingGoogleServicesStrategy.WARN`, whereas release/bundle builds intentionally fail fast (`MissingGoogleServicesStrategy.ERROR`).
 - Release signing secrets (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`) are not required for debug CI (`assembleDebug` uses `debug.keystore`).

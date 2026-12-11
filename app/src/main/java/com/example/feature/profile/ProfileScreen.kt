@@ -60,6 +60,7 @@ fun ProfileScreen(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
+    val providerStatuses by viewModel.providerStatuses.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -98,10 +99,15 @@ fun ProfileScreen(
             PreferenceCard(title = stringResource(R.string.profile_theme), icon = Icons.Outlined.Palette) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
+                        val labelRes = when (mode) {
+                            ThemeMode.SYSTEM -> R.string.profile_theme_system
+                            ThemeMode.DARK -> R.string.profile_theme_dark
+                            ThemeMode.LIGHT -> R.string.profile_theme_light
+                        }
                         FilterChip(
                             selected = prefs.themeMode == mode,
                             onClick = { viewModel.setThemeMode(mode) },
-                            label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                            label = { Text(stringResource(labelRes)) }
                         )
                     }
                 }
@@ -147,16 +153,17 @@ fun ProfileScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Foreground Location Only", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.profile_foreground_location_title), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "No background tracking. App works fully with manual city search if disabled.",
+                            stringResource(R.string.profile_foreground_location_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
                         checked = prefs.allowForegroundLocation,
-                        onCheckedChange = { viewModel.setAllowLocation(it) }
+                        onCheckedChange = { viewModel.setAllowLocation(it) },
+                        modifier = Modifier.testTag("profile_location_switch")
                     )
                 }
             }
@@ -170,7 +177,7 @@ fun ProfileScreen(
             ) {
                 if (favorites.isEmpty()) {
                     Text(
-                        "No saved favorites yet. Tap the bookmark icon on any place in Explore.",
+                        stringResource(R.string.profile_favorites_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -203,7 +210,7 @@ fun ProfileScreen(
                 icon = Icons.Outlined.Info
             ) {
                 if (history.isEmpty()) {
-                    Text("No recent searches.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.profile_history_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Text(history.take(5).joinToString(" · ") { it.query }, style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { viewModel.clearHistory() }) {
@@ -217,7 +224,7 @@ fun ProfileScreen(
         item {
             PreferenceCard(title = stringResource(R.string.profile_providers_status), icon = Icons.Outlined.Info) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    viewModel.providerStatuses.forEach { p ->
+                    providerStatuses.forEach { p ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -237,7 +244,7 @@ fun ProfileScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Version ${BuildConfig.VERSION_NAME} · ${BuildConfig.APPLICATION_ID}",
+                        stringResource(R.string.profile_version_format, BuildConfig.VERSION_NAME, BuildConfig.APPLICATION_ID),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

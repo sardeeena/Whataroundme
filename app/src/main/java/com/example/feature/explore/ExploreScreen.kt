@@ -215,7 +215,7 @@ fun ExploreScreen(
                                 IconButton(
                                     onClick = { showHistoryDropdown = !showHistoryDropdown }
                                 ) {
-                                    Icon(Icons.Rounded.History, contentDescription = "History")
+                                    Icon(Icons.Rounded.History, contentDescription = stringResource(R.string.explore_history_cd))
                                 }
                             }
                         },
@@ -254,7 +254,7 @@ fun ExploreScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (language == AppLanguage.ARABIC) "عمليات البحث الأخيرة" else "Recent searches",
+                                    text = stringResource(R.string.explore_recent_searches),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -459,11 +459,13 @@ fun ExploreScreen(
                             },
                             label = {
                                 Text(
-                                    if (state.sortOrder == ExploreSortOrder.DISTANCE) {
-                                        if (language == AppLanguage.ARABIC) "الأقرب" else "Nearest"
-                                    } else {
-                                        if (language == AppLanguage.ARABIC) "الأكثر صلة" else "Relevant"
-                                    }
+                                    stringResource(
+                                        if (state.sortOrder == ExploreSortOrder.DISTANCE) {
+                                            R.string.explore_sort_nearest
+                                        } else {
+                                            R.string.explore_sort_relevant
+                                        }
+                                    )
                                 )
                             },
                             leadingIcon = {
@@ -473,7 +475,7 @@ fun ExploreScreen(
                         IconButton(onClick = { sheetExpanded = !sheetExpanded }) {
                             Icon(
                                 imageVector = if (sheetExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                                contentDescription = "Toggle results sheet"
+                                contentDescription = stringResource(R.string.explore_toggle_sheet_cd)
                             )
                         }
                     }
@@ -689,7 +691,7 @@ private fun PlaceDetailSheetContent(
         }
         place.openingHours?.let {
             Text(
-                text = if (language == AppLanguage.ARABIC) "ساعات العمل: $it" else "Hours: $it",
+                text = stringResource(R.string.explore_hours_format, it),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -775,11 +777,11 @@ fun AddPlaceToTripDialog(
         title = { Text(stringResource(R.string.action_add_to_trip)) },
         text = {
             if (trips.isEmpty()) {
-                Text("Create a trip in My Trips first, then add places directly to any day.")
+                Text(stringResource(R.string.explore_no_trips_prompt))
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(placeName, style = MaterialTheme.typography.titleSmall)
-                    Text("Trip:", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.explore_picker_trip_label), style = MaterialTheme.typography.labelMedium)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(trips, key = { it.id }) { trip ->
                             FilterChip(
@@ -790,13 +792,13 @@ fun AddPlaceToTripDialog(
                         }
                     }
                     if (days.isNotEmpty()) {
-                        Text("Day:", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.explore_picker_day_label), style = MaterialTheme.typography.labelMedium)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(days, key = { it.id }) { day ->
                                 FilterChip(
                                     selected = day.id == selectedDayId,
                                     onClick = { selectedDayId = day.id },
-                                    label = { Text("Day ${day.dayNumber}") }
+                                    label = { Text(stringResource(R.string.explore_day_label, day.dayNumber)) }
                                 )
                             }
                         }

@@ -50,6 +50,12 @@ interface TripDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDays(days: List<TripDayEntity>)
 
+    @Update
+    suspend fun updateDays(days: List<TripDayEntity>)
+
+    @Query("DELETE FROM trip_days WHERE id = :dayId")
+    suspend fun deleteDayById(dayId: String)
+
     @Query("SELECT * FROM itinerary_items WHERE tripId = :tripId ORDER BY sortOrder ASC, startTimeMinutes ASC")
     fun observeItineraryItems(tripId: String): Flow<List<ItineraryItemEntity>>
 
@@ -101,6 +107,21 @@ interface TripDao {
     @Query("DELETE FROM travel_notes WHERE id = :noteId")
     suspend fun deleteNote(noteId: String)
 
+    @Query("SELECT * FROM travel_companions WHERE tripId = :tripId ORDER BY isChild ASC, name ASC")
+    fun observeCompanions(tripId: String): Flow<List<TravelCompanionEntity>>
+
+    @Query("SELECT * FROM travel_companions WHERE tripId = :tripId ORDER BY isChild ASC, name ASC")
+    suspend fun getCompanionsSync(tripId: String): List<TravelCompanionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCompanion(companion: TravelCompanionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCompanions(companions: List<TravelCompanionEntity>)
+
+    @Query("DELETE FROM travel_companions WHERE id = :companionId")
+    suspend fun deleteCompanion(companionId: String)
+
     @Transaction
     suspend fun createTripGraph(
         trip: TripEntity,
@@ -125,6 +146,7 @@ interface TripDao {
         val origItems = getItineraryItemsSync(sourceTripId)
         val origNotes = getNotesSync(sourceTripId)
         val origExpenses = getExpensesSync(sourceTripId)
+        val origCompanions = getCompanionsSync(sourceTripId)
 
         val copyTrip = original.copy(
             id = newTripId,
@@ -178,13 +200,21 @@ interface TripDao {
             )
         }
 
+        val copiedCompanions = origCompanions.map { companion ->
+            companion.copy(
+                id = UUID.randomUUID().toString(),
+                tripId = newTripId
+            )
+        }
+
         duplicateTripGraph(
             trip = copyTrip,
             destinations = newDestinations,
             days = newDays,
             items = copiedItems,
             notes = copiedNotes,
-            expenses = copiedExpenses
+            expenses = copiedExpenses,
+            companions = copiedCompanions
         )
         return copyTrip
     }
@@ -196,7 +226,8 @@ interface TripDao {
         days: List<TripDayEntity>,
         items: List<ItineraryItemEntity>,
         notes: List<TravelNoteEntity>,
-        expenses: List<TripExpenseEntity>
+        expenses: List<TripExpenseEntity>,
+        companions: List<TravelCompanionEntity> = emptyList()
     ) {
         insertTrip(trip)
         if (destinations.isNotEmpty()) insertDestinations(destinations)
@@ -204,6 +235,49 @@ interface TripDao {
         if (items.isNotEmpty()) insertItineraryItems(items)
         if (notes.isNotEmpty()) insertNotes(notes)
         if (expenses.isNotEmpty()) insertExpenses(expenses)
+        if (companions.isNotEmpty()) insertCompanions(companions)
+    }
+
+    @Transaction
+    suspend fun updateTripGraph(
+        trip: TripEntity,
+        destinations: List<TripDestinationEntity>,
+        desiredDays: List<TripDayEntity>
+    ) {
+        updateTrip(trip)
+        deleteDestinationsForTrip(trip.id)
+        if (destinations.isNotEmpty()) insertDestinations(destinations)
+
+        val existingDays = getDaysSync(trip.id).sortedBy { it.dayNumber }
+        if (desiredDays.isEmpty()) return
+
+        val overlapCount = minOf(existingDays.size, desiredDays.size)
+        if (overlapCount > 0) {
+            val daysToUpdate = (0 until overlapCount).map { idx ->
+                val existing = existingDays[idx]
+                val desired = desiredDays[idx]
+                existing.copy(
+                    dayNumber = desired.dayNumber,
+                    dateIso = desired.dateIso,
+                    title = existing.title.ifBlank { desired.title }
+                )
+            }
+            updateDays(daysToUpdate)
+        }
+
+        if (desiredDays.size > existingDays.size) {
+            insertDays(desiredDays.drop(existingDays.size))
+        } else if (existingDays.size > desiredDays.size) {
+            val survivingLastDayId = existingDays[desiredDays.lastIndex].id
+            var nextSortOrder = getDayItemsSync(survivingLastDayId).size
+            existingDays.drop(desiredDays.size).forEach { removedDay ->
+                val orphanedItems = getDayItemsSync(removedDay.id)
+                orphanedItems.forEach { item ->
+                    updateItineraryItem(item.copy(dayId = survivingLastDayId, sortOrder = nextSortOrder++))
+                }
+                deleteDayById(removedDay.id)
+            }
+        }
     }
 
     @Transaction

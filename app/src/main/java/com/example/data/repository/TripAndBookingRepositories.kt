@@ -15,6 +15,7 @@ import com.example.core.model.ExpenseKind
 import com.example.core.model.GeoPoint
 import com.example.core.model.ItineraryItem
 import com.example.core.model.ItineraryItemType
+import com.example.core.model.TravelCompanion
 import com.example.core.model.TravelNote
 import com.example.core.model.Trip
 import com.example.core.model.TripDay
@@ -40,6 +41,8 @@ class TripRepository(private val tripDao: TripDao) {
         tripDao.observeExpenses(tripId).map { list -> list.map { it.toDomain() } }
     fun observeNotes(tripId: String): Flow<List<TravelNote>> =
         tripDao.observeNotes(tripId).map { list -> list.map { it.toDomain() } }
+    fun observeCompanions(tripId: String): Flow<List<TravelCompanion>> =
+        tripDao.observeCompanions(tripId).map { list -> list.map { it.toDomain() } }
 
     suspend fun getTripByIdSync(tripId: String): Trip? = tripDao.getTripById(tripId)?.toDomain()
     suspend fun getDestinationsSync(tripId: String): List<TripDestination> = tripDao.getDestinationsSync(tripId).map { it.toDomain() }
@@ -47,6 +50,7 @@ class TripRepository(private val tripDao: TripDao) {
     suspend fun getItemsSync(tripId: String): List<ItineraryItem> = tripDao.getItineraryItemsSync(tripId).map { it.toDomain() }
     suspend fun getNotesSync(tripId: String): List<TravelNote> = tripDao.getNotesSync(tripId).map { it.toDomain() }
     suspend fun getExpensesSync(tripId: String): List<TripExpense> = tripDao.getExpensesSync(tripId).map { it.toDomain() }
+    suspend fun getCompanionsSync(tripId: String): List<TravelCompanion> = tripDao.getCompanionsSync(tripId).map { it.toDomain() }
 
     suspend fun createTrip(
         name: String,
@@ -60,17 +64,26 @@ class TripRepository(private val tripDao: TripDao) {
         preferences: String,
         notes: String
     ): Trip {
+        val cleanName = name.trim()
+        require(cleanName.isNotBlank()) { "Trip name must not be blank" }
+        val cleanStart = startDateIso.trim()
+        val cleanEnd = endDateIso.trim()
+        require(DateUtils.parseEpochDay(cleanStart) != null) { "Invalid start date: $startDateIso" }
+        require(DateUtils.parseEpochDay(cleanEnd) != null) { "Invalid end date: $endDateIso" }
+        require(!DateUtils.isBefore(cleanEnd, cleanStart)) { "End date cannot precede start date" }
+        require(totalBudget.isFinite() && totalBudget >= 0.0) { "Total budget must be a finite non-negative number" }
+
         val now = System.currentTimeMillis()
         val tripId = UUID.randomUUID().toString()
         val trip = Trip(
             id = tripId,
-            name = name.trim(),
-            startDateIso = startDateIso,
-            endDateIso = endDateIso,
+            name = cleanName,
+            startDateIso = cleanStart,
+            endDateIso = cleanEnd,
             adults = adults.coerceAtLeast(1),
             children = children.coerceAtLeast(0),
-            totalBudget = totalBudget.coerceAtLeast(0.0),
-            currency = currency,
+            totalBudget = totalBudget,
+            currency = currency.trim().ifBlank { "EGP" },
             preferences = preferences.trim(),
             notes = notes.trim(),
             createdAtEpochMs = now,
@@ -79,6 +92,7 @@ class TripRepository(private val tripDao: TripDao) {
         val destinations = destinationNames
             .map { it.trim() }
             .filter { it.isNotBlank() }
+            .distinct()
             .mapIndexed { idx, dest ->
                 TripDestination(
                     id = UUID.randomUUID().toString(),
@@ -87,7 +101,7 @@ class TripRepository(private val tripDao: TripDao) {
                     sortOrder = idx
                 )
             }
-        val days = generateDays(tripId, startDateIso, endDateIso)
+        val days = generateDays(tripId, cleanStart, cleanEnd)
         tripDao.createTripGraph(
             trip = trip.toEntity(),
             destinations = destinations.map { it.toEntity() },
@@ -97,7 +111,61 @@ class TripRepository(private val tripDao: TripDao) {
     }
 
     suspend fun updateTrip(trip: Trip) {
-        tripDao.updateTrip(trip.copy(updatedAtEpochMs = System.currentTimeMillis()).toEntity())
+        require(trip.name.trim().isNotBlank()) { "Trip name must not be blank" }
+        require(trip.totalBudget.isFinite() && trip.totalBudget >= 0.0) { "Total budget must be a finite non-negative number" }
+        tripDao.updateTrip(
+            trip.copy(
+                name = trip.name.trim(),
+                adults = trip.adults.coerceAtLeast(1),
+                children = trip.children.coerceAtLeast(0),
+                updatedAtEpochMs = System.currentTimeMillis()
+            ).toEntity()
+        )
+    }
+
+    suspend fun updateTripDetails(
+        trip: Trip,
+        destinationNames: List<String>
+    ): Trip {
+        val cleanName = trip.name.trim()
+        require(cleanName.isNotBlank()) { "Trip name must not be blank" }
+        val cleanStart = trip.startDateIso.trim()
+        val cleanEnd = trip.endDateIso.trim()
+        require(DateUtils.parseEpochDay(cleanStart) != null) { "Invalid start date: ${trip.startDateIso}" }
+        require(DateUtils.parseEpochDay(cleanEnd) != null) { "Invalid end date: ${trip.endDateIso}" }
+        require(!DateUtils.isBefore(cleanEnd, cleanStart)) { "End date cannot precede start date" }
+        require(trip.totalBudget.isFinite() && trip.totalBudget >= 0.0) { "Total budget must be a finite non-negative number" }
+
+        val updated = trip.copy(
+            name = cleanName,
+            startDateIso = cleanStart,
+            endDateIso = cleanEnd,
+            adults = trip.adults.coerceAtLeast(1),
+            children = trip.children.coerceAtLeast(0),
+            currency = trip.currency.trim().ifBlank { "EGP" },
+            preferences = trip.preferences.trim(),
+            notes = trip.notes.trim(),
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+        val destinations = destinationNames
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .mapIndexed { idx, dest ->
+                TripDestination(
+                    id = UUID.randomUUID().toString(),
+                    tripId = updated.id,
+                    name = dest,
+                    sortOrder = idx
+                )
+            }
+        val desiredDays = generateDays(updated.id, cleanStart, cleanEnd)
+        tripDao.updateTripGraph(
+            trip = updated.toEntity(),
+            destinations = destinations.map { it.toEntity() },
+            desiredDays = desiredDays.map { it.toEntity() }
+        )
+        return updated
     }
 
     suspend fun archiveTrip(trip: Trip, archived: Boolean) {
@@ -142,23 +210,37 @@ class TripRepository(private val tripDao: TripDao) {
         externalPlaceId: String? = null,
         origin: DataOrigin = DataOrigin.USER_REPORTED
     ): ItineraryItem {
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotBlank()) { "Activity title must not be blank" }
+        if (estimatedCost != null) {
+            require(estimatedCost.isFinite() && estimatedCost >= 0.0) { "Estimated cost must be finite and non-negative" }
+        }
+        if (startTimeMinutes != null) {
+            require(startTimeMinutes in 0..1439) { "Start time must be within 00:00..23:59" }
+        }
+        if (endTimeMinutes != null) {
+            require(endTimeMinutes in 0..1439) { "End time must be within 00:00..23:59" }
+        }
+        if (startTimeMinutes != null && endTimeMinutes != null) {
+            require(endTimeMinutes >= startTimeMinutes) { "End time cannot precede start time" }
+        }
         val existing = tripDao.getDayItemsSync(dayId)
         val item = ItineraryItem(
             id = UUID.randomUUID().toString(),
             tripId = tripId,
             dayId = dayId,
-            title = title.trim(),
+            title = cleanTitle,
             type = type,
             startTimeMinutes = startTimeMinutes,
             endTimeMinutes = endTimeMinutes,
             latitude = coordinates?.latitude,
             longitude = coordinates?.longitude,
             address = address,
-            meetingPoint = meetingPoint,
+            meetingPoint = meetingPoint?.trim()?.takeIf { it.isNotBlank() },
             openingHours = openingHours,
-            notes = notes,
+            notes = notes.trim(),
             estimatedCost = estimatedCost,
-            currency = currency,
+            currency = currency.trim().ifBlank { "EGP" },
             providerId = providerId,
             externalPlaceId = externalPlaceId,
             sortOrder = existing.size,
@@ -169,7 +251,23 @@ class TripRepository(private val tripDao: TripDao) {
     }
 
     suspend fun updateItineraryItem(item: ItineraryItem) {
-        tripDao.updateItineraryItem(item.toEntity())
+        val cleanTitle = item.title.trim()
+        require(cleanTitle.isNotBlank()) { "Activity title must not be blank" }
+        item.estimatedCost?.let {
+            require(it.isFinite() && it >= 0.0) { "Estimated cost must be finite and non-negative" }
+        }
+        item.startTimeMinutes?.let { require(it in 0..1439) { "Start time must be within 00:00..23:59" } }
+        item.endTimeMinutes?.let { require(it in 0..1439) { "End time must be within 00:00..23:59" } }
+        if (item.startTimeMinutes != null && item.endTimeMinutes != null) {
+            require(item.endTimeMinutes >= item.startTimeMinutes) { "End time cannot precede start time" }
+        }
+        tripDao.updateItineraryItem(
+            item.copy(
+                title = cleanTitle,
+                meetingPoint = item.meetingPoint?.trim()?.takeIf { it.isNotBlank() },
+                notes = item.notes.trim()
+            ).toEntity()
+        )
     }
 
     suspend fun removeItineraryItem(itemId: String) {
@@ -204,15 +302,18 @@ class TripRepository(private val tripDao: TripDao) {
         currency: String,
         notes: String = ""
     ) {
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotBlank()) { "Expense title must not be blank" }
+        require(amount.isFinite() && amount >= 0.0) { "Expense amount must be a finite non-negative number" }
         tripDao.insertExpense(
             TripExpense(
                 id = UUID.randomUUID().toString(),
                 tripId = tripId,
-                title = title.trim(),
+                title = cleanTitle,
                 category = category,
                 kind = kind,
-                amount = amount.coerceAtLeast(0.0),
-                currency = currency,
+                amount = amount,
+                currency = currency.trim().ifBlank { "EGP" },
                 notes = notes.trim(),
                 createdAtEpochMs = System.currentTimeMillis()
             ).toEntity()
@@ -221,19 +322,37 @@ class TripRepository(private val tripDao: TripDao) {
 
     suspend fun deleteExpense(expenseId: String) = tripDao.deleteExpense(expenseId)
 
-    suspend fun addNote(tripId: String, title: String, content: String) {
-        tripDao.insertNote(
-            TravelNote(
-                id = UUID.randomUUID().toString(),
-                tripId = tripId,
-                title = title.trim(),
-                content = content.trim(),
-                updatedAtEpochMs = System.currentTimeMillis()
-            ).toEntity()
+    suspend fun addNote(tripId: String, title: String, content: String): TravelNote {
+        val cleanTitle = title.trim()
+        val cleanContent = content.trim()
+        require(cleanTitle.isNotBlank() || cleanContent.isNotBlank()) { "Note title or content must not be blank" }
+        val note = TravelNote(
+            id = UUID.randomUUID().toString(),
+            tripId = tripId,
+            title = cleanTitle.ifBlank { cleanContent.take(36) },
+            content = cleanContent,
+            updatedAtEpochMs = System.currentTimeMillis()
         )
+        tripDao.insertNote(note.toEntity())
+        return note
     }
 
     suspend fun deleteNote(noteId: String) = tripDao.deleteNote(noteId)
+
+    suspend fun addCompanion(tripId: String, name: String, isChild: Boolean): TravelCompanion {
+        val cleanName = name.trim()
+        require(cleanName.isNotBlank()) { "Companion name must not be blank" }
+        val companion = TravelCompanion(
+            id = UUID.randomUUID().toString(),
+            tripId = tripId,
+            name = cleanName,
+            isChild = isChild
+        )
+        tripDao.insertCompanion(companion.toEntity())
+        return companion
+    }
+
+    suspend fun deleteCompanion(companionId: String) = tripDao.deleteCompanion(companionId)
 
     fun buildShareSummary(
         trip: Trip,

@@ -342,7 +342,12 @@ private class AppViewModelFactory(private val container: AppContainer) : ViewMod
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return when {
             modelClass.isAssignableFrom(ExploreViewModel::class.java) ->
-                ExploreViewModel(container.placeRepository, container.tripRepository, container.locationTracker) as T
+                ExploreViewModel(
+                    container.placeRepository,
+                    container.tripRepository,
+                    container.locationTracker,
+                    container.preferencesRepository
+                ) as T
             modelClass.isAssignableFrom(StayViewModel::class.java) ->
                 StayViewModel(container.stayRepository, container.tripRepository, container.bookingRepository) as T
             modelClass.isAssignableFrom(ExperiencesViewModel::class.java) ->

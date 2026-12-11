@@ -20,7 +20,7 @@
 | `trip_expenses` | `TripExpenseEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Separates `ESTIMATED`, `CONFIRMED`, `ACTUAL`; optional `linkedBookingId` |
 | `bookings` | `BookingEntity` | FK `tripId -> trips.id` (`SET_NULL`), Index(`tripId`), **Unique Index(`idempotencyKey`)** | Tracks `BookingKind` and `BookingStatus` |
 | `travel_notes` | `TravelNoteEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Offline-accessible per-trip notes |
-| `travel_companions` | `TravelCompanionEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Defined in schema v1; companion DAO/UI CRUD is `NOT STARTED` in MVP/M8.1 |
+| `travel_companions` | `TravelCompanionEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Active Room DAO + Notes-tab UI CRUD & atomic duplication copy (M8.2) |
 | `favorites` | `FavoriteEntity` | PK `id`, Unique Index(`targetId`, `targetType`) | Bookmarked places, stays, experiences |
 | `search_history` | `SearchHistoryEntity` | PK `id` | Recent search strings, user-clearable |
 | `recent_views` | `RecentViewEntity` | PK `id`, Unique Index(`targetId`, `targetType`) | Recently inspected discovery targets |
@@ -28,13 +28,14 @@
 
 ---
 
-## Transaction Boundaries & Atomic Trip Duplication (M8.1 Hardened)
+## Transaction Boundaries & Atomic Trip Duplication / Editing (M8.1–M8.2 Hardened)
 
 1. **Trip Creation (`TripDao.createTripGraph`)**: `@Transaction` inserts trip, destinations, and days atomically.
-2. **Itinerary Reordering (`TripDao.replaceDayItemOrdering`)**: `@Transaction` updates item sort orders atomically.
-3. **Atomic Trip Duplication (`TripDao.duplicateTripAtomically` + `TripRepository.duplicateTrip`)**:
+2. **Trip Metadata & Date Editing (`TripDao.updateTripGraph` + `TripRepository.updateTripDetails`)**: `@Transaction` updates `TripEntity`, replaces `TripDestinationEntity` list, updates surviving `TripDayEntity` rows via SQLite `@Update` (never `OnConflictStrategy.REPLACE` which would fire FK `ON DELETE CASCADE` on `itinerary_items`), inserts appended days if extended, and migrates items on removed trailing days onto the final surviving day before deleting those empty trailing days.
+3. **Itinerary Reordering (`TripDao.replaceDayItemOrdering`)**: `@Transaction` updates item sort orders atomically.
+4. **Atomic Trip Duplication (`TripDao.duplicateTripAtomically` + `TripRepository.duplicateTrip`)**:
    - Executes **both source graph reads and copied graph inserts inside one `@Transaction`**.
-   - Preserves trip metadata (` (Copy)` suffix, `isArchived = false`), `TripDestinationEntity` rows (`sortOrder`), `TripDayEntity` rows (`dayNumber`, `dateIso`, `title`), `ItineraryItemEntity` rows, `TravelNoteEntity` rows, and `TripExpenseEntity` rows (`linkedBookingId = null`).
+   - Preserves trip metadata (` (Copy)` suffix, `isArchived = false`), `TripDestinationEntity` rows (`sortOrder`), `TripDayEntity` rows (`dayNumber`, `dateIso`, `title`), `ItineraryItemEntity` rows, `TravelCompanionEntity` rows, `TravelNoteEntity` rows, and `TripExpenseEntity` rows (`linkedBookingId = null`).
    - Generates fresh UUIDs for every copied row and remaps `tripId` / `dayId` foreign keys.
    - **Fail-Closed FK Mapping (M8.1 Fix)**: Replaced `mapNotNull` with strict `map` validation. If any itinerary item references a `dayId` missing from the source trip's `dayIdMap` (for example, cross-trip corrupted state), `duplicateTripAtomically` throws `IllegalStateException`, **rolls back the entire transaction cleanly**, leaves the original trip untouched, and never silently drops itinerary items. `TripPlannerViewModel` catches failures into `operationError` and surfaces a snackbar in `TripsScreen`.
    - **Zero Booking Duplication**: External or confirmed reservations are never cloned into copied trips.

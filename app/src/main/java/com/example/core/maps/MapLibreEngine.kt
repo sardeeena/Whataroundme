@@ -465,7 +465,7 @@ private fun MapFallbackCanvas(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Map Viewport (${String.format("%.4f", center.latitude)}, ${String.format("%.4f", center.longitude)})",
+                text = "Map Viewport (${String.format(java.util.Locale.US, "%.4f", center.latitude)}, ${String.format(java.util.Locale.US, "%.4f", center.longitude)})",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )

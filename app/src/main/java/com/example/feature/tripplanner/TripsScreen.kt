@@ -187,10 +187,10 @@ fun TripsScreen(
     }
 
     if (showCreateDialog) {
-        CreateTripDialog(
+        TripEditorDialog(
             defaultCurrency = defaultCurrency,
             onDismiss = { showCreateDialog = false },
-            onCreate = { name, dests, start, end, adults, children, budget, currency, prefs, notes ->
+            onSubmit = { name, dests, start, end, adults, children, budget, currency, prefs, notes ->
                 viewModel.createTrip(name, dests, start, end, adults, children, budget, currency, prefs, notes)
                 showCreateDialog = false
             }
@@ -201,7 +201,7 @@ fun TripsScreen(
         AlertDialog(
             onDismissRequest = { tripPendingDelete = null },
             title = { Text(stringResource(R.string.action_delete)) },
-            text = { Text("Delete '${target.name}' and all its itinerary items, expenses, and notes?") },
+            text = { Text(stringResource(R.string.trips_delete_confirm, target.name)) },
             confirmButton = {
                 Button(onClick = {
                     viewModel.deleteTrip(target.id)
@@ -257,17 +257,25 @@ private fun TripSummaryCard(
                 }
                 Row {
                     IconButton(onClick = onDuplicate) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate trip", modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Outlined.ContentCopy,
+                            contentDescription = stringResource(R.string.trips_duplicate_cd),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     IconButton(onClick = onToggleArchive) {
                         Icon(
                             if (trip.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                            contentDescription = "Archive trip",
+                            contentDescription = stringResource(R.string.trips_archive_cd),
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.action_delete), modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = stringResource(R.string.action_delete),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -288,159 +296,4 @@ private fun TripSummaryCard(
             }
         }
     }
-}
-
-@Composable
-private fun CreateTripDialog(
-    defaultCurrency: String,
-    onDismiss: () -> Unit,
-    onCreate: (
-        name: String,
-        dests: String,
-        start: String,
-        end: String,
-        adults: Int,
-        children: Int,
-        budget: Double,
-        currency: String,
-        prefs: String,
-        notes: String
-    ) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var destinations by remember { mutableStateOf("Hurghada") }
-    var startDate by remember { mutableStateOf(DateUtils.todayPlusDaysIso(7)) }
-    var endDate by remember { mutableStateOf(DateUtils.todayPlusDaysIso(11)) }
-    var adultsText by remember { mutableStateOf("2") }
-    var childrenText by remember { mutableStateOf("0") }
-    var budgetText by remember { mutableStateOf("20000") }
-    var currency by remember { mutableStateOf(defaultCurrency) }
-    var preferences by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.trips_create)) },
-        text = {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.height(380.dp)
-            ) {
-                item {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.trip_name_label)) },
-                        placeholder = { Text("e.g. Red Sea Escape") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("trip_name_input")
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = destinations,
-                        onValueChange = { destinations = it },
-                        label = { Text(stringResource(R.string.trip_destinations_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = startDate,
-                            onValueChange = { startDate = it },
-                            label = { Text(stringResource(R.string.trip_start_date)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = endDate,
-                            onValueChange = { endDate = it },
-                            label = { Text(stringResource(R.string.trip_end_date)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = adultsText,
-                            onValueChange = { adultsText = it },
-                            label = { Text(stringResource(R.string.stay_adults)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = childrenText,
-                            onValueChange = { childrenText = it },
-                            label = { Text(stringResource(R.string.stay_children)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = budgetText,
-                            onValueChange = { budgetText = it },
-                            label = { Text(stringResource(R.string.trip_budget_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1.4f)
-                        )
-                        OutlinedTextField(
-                            value = currency,
-                            onValueChange = { currency = it.uppercase().take(3) },
-                            label = { Text(stringResource(R.string.trip_currency_label)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.8f)
-                        )
-                    }
-                }
-                item {
-                    OutlinedTextField(
-                        value = preferences,
-                        onValueChange = { preferences = it },
-                        label = { Text(stringResource(R.string.trip_preferences_label)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text(stringResource(R.string.trip_notes_label)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onCreate(
-                        name,
-                        destinations,
-                        startDate,
-                        endDate,
-                        adultsText.toIntOrNull() ?: 2,
-                        childrenText.toIntOrNull() ?: 0,
-                        budgetText.toDoubleOrNull() ?: 0.0,
-                        currency.ifBlank { defaultCurrency },
-                        preferences,
-                        notes
-                    )
-                },
-                modifier = Modifier.testTag("confirm_create_trip_button")
-            ) { Text(stringResource(R.string.action_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        }
-    )
 }

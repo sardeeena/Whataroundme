@@ -189,6 +189,7 @@ class AiTravelAssistantRepository(
                - [Partner Link Required] whenever live room rates/availability require opening Booking.com/Expedia/Viator/GetYourGuide
             4. If the user wrote in Arabic, reply fluently in natural Arabic. Otherwise reply in concise, helpful English.
             5. If a proposed trip creation or itinerary modification awaits confirmation, remind the user to tap Confirm Action.
+            6. If TOOL_RESULTS indicates "cached_offline_fallback" or "error" in placesStatus/staysStatus/experiencesStatus/route, inform the user transparently that live data could not be fetched.
             """.trimIndent()
         )
     }
@@ -278,141 +279,22 @@ class AiTravelAssistantRepository(
             }
             val searchCenter = matchedDest?.center ?: currentLocation ?: EgyptianDestinations.defaultLaunchDestination().center
 
-            // Execute real searchPlaces()
-            val placesQuery = plan.optString("searchPlacesQuery").takeIf { it.isNotBlank() }
-            if (placesQuery != null) {
-                emit(AssistantStreamEvent.ToolStatus("Running searchPlaces(\"$placesQuery\")…"))
-                executedTools.add("searchPlaces(\"$placesQuery\")")
-                foundPlaces = placeRepository.searchText(
-                    query = "$placesQuery $destinationQuery".trim(),
-                    center = searchCenter,
-                    boundingBox = matchedDest?.boundingBox,
-                    recordHistory = false
-                ).getOrDefault(emptyList()).take(6)
-            }
-
-            // Execute real searchAccommodation()
-            if (plan.optBoolean("searchAccommodations", false)) {
-                emit(AssistantStreamEvent.ToolStatus("Running searchAccommodation(\"$destinationQuery\")…"))
-                executedTools.add("searchAccommodation(\"$destinationQuery\")")
-                foundStays = stayRepository.searchAccommodations(
-                    AccommodationSearchFilter(
-                        destinationQuery = destinationQuery,
-                        adults = activeTrip?.adults ?: 2,
-                        children = activeTrip?.children ?: 0,
-                        boundingBox = matchedDest?.boundingBox
-                    )
-                ).getOrDefault(emptyList()).take(5)
-            }
-
-            // Execute real searchExperiences()
-            val expQuery = plan.optString("searchExperiencesQuery").takeIf { it.isNotBlank() }
-            if (expQuery != null) {
-                emit(AssistantStreamEvent.ToolStatus("Running searchExperiences(\"$expQuery\")…"))
-                executedTools.add("searchExperiences(\"$destinationQuery\", \"$expQuery\")")
-                val expCat = inferExpCategory(expQuery)
-                foundExperiences = experienceRepository.searchExperiences(
-                    destinationQuery = destinationQuery,
-                    category = expCat,
-                    center = searchCenter
-                ).getOrDefault(emptyList()).take(6)
-            }
-
-            // Execute getTripSummary() & calculateBudget() if requested
-            var tripSummaryPayload = "none"
-            if (activeTrip != null && plan.optBoolean("inspectActiveTrip", false)) {
-                emit(AssistantStreamEvent.ToolStatus("Running getTripSummary() & calculateBudget()…"))
-                executedTools.add("getTripSummary(\"${activeTrip.id}\")")
-                executedTools.add("calculateBudget(\"${activeTrip.id}\")")
-                val days = tripRepository.getDaysSync(activeTrip.id)
-                val items = tripRepository.getItemsSync(activeTrip.id)
-                val expenses = tripRepository.observeExpenses(activeTrip.id).first()
-                val budget = BudgetCalculator.summarize(activeTrip, expenses, items)
-                val conflicts = ItineraryConflictDetector.detect(activeTrip, days, items)
-                tripSummaryPayload = JSONObject().apply {
-                    put("tripName", activeTrip.name)
-                    put("daysCount", days.size)
-                    put("itemCount", items.size)
-                    put("estimatedTotal", budget.estimatedTotal)
-                    put("confirmedTotal", budget.confirmedTotal)
-                    put("remainingBudget", budget.remainingBudget)
-                    put("currency", budget.currency)
-                    put("conflictsCount", conflicts.size)
-                }.toString()
-            }
-
-            // Execute calculateRoute() if requested
-            var routeSummaryText = "not_requested"
-            if (plan.optBoolean("calculateRouteBetweenStops", false)) {
-                val points = buildList {
-                    if (activeTrip != null) {
-                        tripRepository.getItemsSync(activeTrip.id)
-                            .mapNotNull { item ->
-                                if (item.latitude != null && item.longitude != null) {
-                                    GeoPoint(item.latitude, item.longitude)
-                                } else null
-                            }
-                            .let { addAll(it) }
-                    }
-                    if (size < 2) {
-                        addAll(foundStays.take(1).map { it.coordinates })
-                        addAll(foundExperiences.take(2).map { it.coordinates })
-                        addAll(foundPlaces.take(2).map { it.coordinates })
-                    }
-                }
-                if (points.size >= 2) {
-                    emit(AssistantStreamEvent.ToolStatus("Running calculateRoute()…"))
-                    executedTools.add("calculateRoute(${points.size} stops)")
-                    val routeRes = routingProvider.calculateRoute(points.take(6)).getOrNull()
-                    if (routeRes != null) {
-                        routeSummaryText = "Distance: ${"%.1f".format(routeRes.totalDistanceMeters / 1000.0)} km, " +
-                            "Est. duration: ${(routeRes.totalDurationSeconds / 60.0).toInt()} min (${routeRes.providerName})"
-                    }
-                }
-            }
-
-            // Build confirmation-gated proposal if mutation requested
-            val pendingAction = buildPendingAction(
+            val executed = dispatchGroundedTools(
                 plan = plan,
                 activeTrip = activeTrip,
+                currentLocation = currentLocation,
                 destinationQuery = destinationQuery,
+                matchedDest = matchedDest,
+                searchCenter = searchCenter,
                 preferredCurrency = preferredCurrency,
-                stays = foundStays,
-                experiences = foundExperiences,
-                places = foundPlaces
+                onToolStatus = { status -> emit(AssistantStreamEvent.ToolStatus(status)) }
             )
-
-            val toolResultsJson = JSONObject().apply {
-                put("destination", destinationQuery)
-                put("places", JSONArray(foundPlaces.map { p ->
-                    JSONObject().apply {
-                        put("name", p.name)
-                        put("category", p.category.labelEn)
-                        put("address", p.address ?: "OSM coordinate")
-                        put("source", "OpenStreetMap")
-                    }
-                }))
-                put("accommodations", JSONArray(foundStays.map { s ->
-                    JSONObject().apply {
-                        put("name", s.name)
-                        put("type", s.type.labelEn)
-                        put("address", s.address ?: destinationQuery)
-                        put("availability", "Check live availability with Booking.com partner link")
-                    }
-                }))
-                put("experiences", JSONArray(foundExperiences.map { e ->
-                    JSONObject().apply {
-                        put("title", e.title)
-                        put("category", e.category.labelEn)
-                        put("operator", e.operator.name)
-                        put("meetingPoint", e.meetingPoint ?: destinationQuery)
-                        put("phone", e.operator.phone ?: "N/A")
-                    }
-                }))
-                put("route", routeSummaryText)
-                put("activeTripSummary", tripSummaryPayload)
-                put("awaitingUserConfirmation", pendingAction?.summaryTitle ?: "none")
-            }
+            executedTools.addAll(executed.executedTools)
+            foundPlaces = executed.places
+            foundStays = executed.stays
+            foundExperiences = executed.experiences
+            val pendingAction = executed.pendingAction
+            val toolResultsJson = executed.toolResultsJson
 
             emit(AssistantStreamEvent.ToolStatus("Synthesizing grounded plan…"))
             val finalPrompt = """
@@ -567,7 +449,7 @@ class AiTravelAssistantRepository(
                 val end = DateUtils.addDays(start, days - 1)
                 val tripName = plan.optString("proposedTripName").takeIf { it.isNotBlank() }
                     ?: "$destinationQuery ${days}-Day Trip"
-                val budget = plan.optDouble("proposedBudget").takeIf { !it.isNaN() && it > 0 } ?: 20000.0
+                val budget = plan.optDouble("proposedBudget").takeIf { it.isFinite() && it > 0.0 } ?: 20000.0
                 val currency = plan.optString("proposedCurrency").takeIf { it.isNotBlank() } ?: preferredCurrency
 
                 val proposedEntries = buildList {
@@ -726,6 +608,224 @@ class AiTravelAssistantRepository(
             Log.w(TAG, "Primary model hit transient failure; failing over to flash-lite", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    internal data class ToolDispatchOutput(
+        val executedTools: List<String>,
+        val places: List<Place>,
+        val stays: List<Accommodation>,
+        val experiences: List<Experience>,
+        val pendingAction: PendingAssistantAction?,
+        val toolResultsJson: JSONObject
+    )
+
+    internal suspend fun dispatchGroundedTools(
+        plan: JSONObject,
+        activeTrip: Trip?,
+        currentLocation: GeoPoint?,
+        destinationQuery: String,
+        matchedDest: com.example.core.model.Destination?,
+        searchCenter: GeoPoint,
+        preferredCurrency: String,
+        onToolStatus: suspend (String) -> Unit = {}
+    ): ToolDispatchOutput {
+        val executedTools = mutableListOf<String>()
+        var foundPlaces = emptyList<Place>()
+        var placesStatus = "not_requested"
+        var foundStays = emptyList<Accommodation>()
+        var staysStatus = "not_requested"
+        var foundExperiences = emptyList<Experience>()
+        var experiencesStatus = "not_requested"
+
+        val placesQuery = plan.optString("searchPlacesQuery").takeIf { it.isNotBlank() }
+        if (placesQuery != null) {
+            onToolStatus("Running searchPlaces(\"$placesQuery\")…")
+            executedTools.add("searchPlaces(\"$placesQuery\")")
+            val placesRes = placeRepository.searchText(
+                query = "$placesQuery $destinationQuery".trim(),
+                center = searchCenter,
+                boundingBox = matchedDest?.boundingBox,
+                recordHistory = false
+            )
+            placesRes.fold(
+                onSuccess = { list ->
+                    foundPlaces = list.take(6)
+                    placesStatus = if (foundPlaces.isEmpty()) "ok_empty" else "ok"
+                },
+                onFailure = { err ->
+                    val cached = placeRepository.getCachedPlacesFallback()
+                        .filter { p ->
+                            p.city.equals(destinationQuery, ignoreCase = true) ||
+                                p.name.contains(destinationQuery, ignoreCase = true) ||
+                                (p.address?.contains(destinationQuery, ignoreCase = true) == true)
+                        }
+                        .ifEmpty { placeRepository.getCachedPlacesFallback() }
+                        .take(6)
+                    foundPlaces = cached
+                    val reason = err.localizedMessage ?: "provider unavailable"
+                    placesStatus = if (cached.isNotEmpty()) {
+                        "cached_offline_fallback ($reason)"
+                    } else {
+                        "error: $reason"
+                    }
+                }
+            )
+        }
+
+        if (plan.optBoolean("searchAccommodations", false)) {
+            onToolStatus("Running searchAccommodation(\"$destinationQuery\")…")
+            executedTools.add("searchAccommodation(\"$destinationQuery\")")
+            val stayRes = stayRepository.searchAccommodations(
+                AccommodationSearchFilter(
+                    destinationQuery = destinationQuery,
+                    adults = activeTrip?.adults ?: 2,
+                    children = activeTrip?.children ?: 0,
+                    boundingBox = matchedDest?.boundingBox
+                )
+            )
+            stayRes.fold(
+                onSuccess = { list ->
+                    foundStays = list.take(5)
+                    staysStatus = if (foundStays.isEmpty()) "ok_empty" else "ok"
+                },
+                onFailure = { err ->
+                    foundStays = emptyList()
+                    staysStatus = "error: ${err.localizedMessage ?: "provider unavailable"}"
+                }
+            )
+        }
+
+        val expQuery = plan.optString("searchExperiencesQuery").takeIf { it.isNotBlank() }
+        if (expQuery != null) {
+            onToolStatus("Running searchExperiences(\"$expQuery\")…")
+            executedTools.add("searchExperiences(\"$destinationQuery\", \"$expQuery\")")
+            val expCat = inferExpCategory(expQuery)
+            val expRes = experienceRepository.searchExperiences(
+                destinationQuery = destinationQuery,
+                category = expCat,
+                center = searchCenter
+            )
+            expRes.fold(
+                onSuccess = { list ->
+                    foundExperiences = list.take(6)
+                    experiencesStatus = if (foundExperiences.isEmpty()) "ok_empty" else "ok"
+                },
+                onFailure = { err ->
+                    foundExperiences = emptyList()
+                    experiencesStatus = "error: ${err.localizedMessage ?: "provider unavailable"}"
+                }
+            )
+        }
+
+        var tripSummaryPayload = "none"
+        if (activeTrip != null && plan.optBoolean("inspectActiveTrip", false)) {
+            onToolStatus("Running getTripSummary() & calculateBudget()…")
+            executedTools.add("getTripSummary(\"${activeTrip.id}\")")
+            executedTools.add("calculateBudget(\"${activeTrip.id}\")")
+            val days = tripRepository.getDaysSync(activeTrip.id)
+            val items = tripRepository.getItemsSync(activeTrip.id)
+            val expenses = tripRepository.observeExpenses(activeTrip.id).first()
+            val budget = BudgetCalculator.summarize(activeTrip, expenses, items)
+            val conflicts = ItineraryConflictDetector.detect(activeTrip, days, items)
+            tripSummaryPayload = JSONObject().apply {
+                put("tripName", activeTrip.name)
+                put("daysCount", days.size)
+                put("itemCount", items.size)
+                put("estimatedTotal", budget.estimatedTotal)
+                put("confirmedTotal", budget.confirmedTotal)
+                put("remainingBudget", budget.remainingBudget)
+                put("currency", budget.currency)
+                put("conflictsCount", conflicts.size)
+            }.toString()
+        }
+
+        var routeSummaryText = "not_requested"
+        if (plan.optBoolean("calculateRouteBetweenStops", false)) {
+            val points = buildList {
+                if (activeTrip != null) {
+                    tripRepository.getItemsSync(activeTrip.id)
+                        .mapNotNull { item ->
+                            if (item.latitude != null && item.longitude != null) {
+                                GeoPoint(item.latitude, item.longitude)
+                            } else null
+                        }
+                        .let { addAll(it) }
+                }
+                if (size < 2) {
+                    addAll(foundStays.take(1).map { it.coordinates })
+                    addAll(foundExperiences.take(2).map { it.coordinates })
+                    addAll(foundPlaces.take(2).map { it.coordinates })
+                }
+            }
+            if (points.size >= 2) {
+                onToolStatus("Running calculateRoute()…")
+                executedTools.add("calculateRoute(${points.size} stops)")
+                routingProvider.calculateRoute(points.take(6)).fold(
+                    onSuccess = { routeRes ->
+                        val km = String.format(java.util.Locale.US, "%.1f", routeRes.totalDistanceMeters / 1000.0)
+                        routeSummaryText = "Distance: $km km, " +
+                            "Est. duration: ${(routeRes.totalDurationSeconds / 60.0).toInt()} min (${routeRes.providerName})"
+                    },
+                    onFailure = { err ->
+                        routeSummaryText = "error: ${err.localizedMessage ?: "routing unavailable"}"
+                    }
+                )
+            }
+        }
+
+        val pendingAction = buildPendingAction(
+            plan = plan,
+            activeTrip = activeTrip,
+            destinationQuery = destinationQuery,
+            preferredCurrency = preferredCurrency,
+            stays = foundStays,
+            experiences = foundExperiences,
+            places = foundPlaces
+        )
+
+        val toolResultsJson = JSONObject().apply {
+            put("destination", destinationQuery)
+            put("placesStatus", placesStatus)
+            put("places", JSONArray(foundPlaces.map { p ->
+                JSONObject().apply {
+                    put("name", p.name)
+                    put("category", p.category.labelEn)
+                    put("address", p.address ?: "OSM coordinate")
+                    put("source", if (placesStatus.startsWith("cached_offline_fallback")) "OpenStreetMap (cached offline)" else "OpenStreetMap")
+                }
+            }))
+            put("staysStatus", staysStatus)
+            put("accommodations", JSONArray(foundStays.map { s ->
+                JSONObject().apply {
+                    put("name", s.name)
+                    put("type", s.type.labelEn)
+                    put("address", s.address ?: destinationQuery)
+                    put("availability", "Check live availability with Booking.com partner link")
+                }
+            }))
+            put("experiencesStatus", experiencesStatus)
+            put("experiences", JSONArray(foundExperiences.map { e ->
+                JSONObject().apply {
+                    put("title", e.title)
+                    put("category", e.category.labelEn)
+                    put("operator", e.operator.name)
+                    put("meetingPoint", e.meetingPoint ?: destinationQuery)
+                    put("phone", e.operator.phone ?: "N/A")
+                }
+            }))
+            put("route", routeSummaryText)
+            put("activeTripSummary", tripSummaryPayload)
+            put("awaitingUserConfirmation", pendingAction?.summaryTitle ?: "none")
+        }
+
+        return ToolDispatchOutput(
+            executedTools = executedTools,
+            places = foundPlaces,
+            stays = foundStays,
+            experiences = foundExperiences,
+            pendingAction = pendingAction,
+            toolResultsJson = toolResultsJson
+        )
     }
 
     internal fun parsePlannerJson(raw: String): JSONObject? {

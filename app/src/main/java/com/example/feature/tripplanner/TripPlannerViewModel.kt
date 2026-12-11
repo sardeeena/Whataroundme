@@ -14,6 +14,7 @@ import com.example.core.model.ItineraryConflict
 import com.example.core.model.ItineraryItem
 import com.example.core.model.ItineraryItemType
 import com.example.core.model.RouteSummary
+import com.example.core.model.TravelCompanion
 import com.example.core.model.TravelNote
 import com.example.core.model.Trip
 import com.example.core.model.TripDay
@@ -50,6 +51,7 @@ data class TripDetailBundle(
     val items: List<ItineraryItem> = emptyList(),
     val expenses: List<TripExpense> = emptyList(),
     val notes: List<TravelNote> = emptyList(),
+    val companions: List<TravelCompanion> = emptyList(),
     val bookings: List<Booking> = emptyList(),
     val conflicts: List<ItineraryConflict> = emptyList(),
     val budgetSummary: BudgetSummary? = null
@@ -120,9 +122,10 @@ class TripPlannerViewModel(
         return combine(
             coreFlow,
             tripRepository.observeNotes(tripId),
+            tripRepository.observeCompanions(tripId),
             bookingRepository.observeTripBookings(tripId)
-        ) { bundle, notes, bookings ->
-            bundle.copy(notes = notes, bookings = bookings)
+        ) { bundle, notes, companions, bookings ->
+            bundle.copy(notes = notes, companions = companions, bookings = bookings)
         }
     }
 
@@ -138,7 +141,7 @@ class TripPlannerViewModel(
         preferences: String,
         notes: String
     ) {
-        viewModelScope.launch {
+        launchSafe("Failed to create trip.") {
             val destNames = destinationsCsv.split(",", "،")
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
@@ -159,27 +162,36 @@ class TripPlannerViewModel(
     }
 
     fun updateTrip(trip: Trip) {
-        viewModelScope.launch { tripRepository.updateTrip(trip) }
+        launchSafe("Failed to update trip.") { tripRepository.updateTrip(trip) }
+    }
+
+    fun updateTripDetails(
+        trip: Trip,
+        destinationsCsv: String
+    ) {
+        launchSafe("Failed to update trip details.") {
+            val destNames = destinationsCsv.split(",", "،")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .ifEmpty { listOf("Hurghada") }
+            tripRepository.updateTripDetails(trip, destNames)
+        }
     }
 
     fun duplicateTrip(tripId: String) {
-        viewModelScope.launch {
-            try {
-                tripRepository.duplicateTrip(tripId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _operationError.update { e.localizedMessage ?: "Failed to duplicate trip safely." }
-            }
+        launchSafe("Failed to duplicate trip safely.") {
+            tripRepository.duplicateTrip(tripId)
         }
     }
 
     fun archiveTrip(trip: Trip, archived: Boolean) {
-        viewModelScope.launch { tripRepository.archiveTrip(trip, archived) }
+        launchSafe("Failed to update trip archive state.") {
+            tripRepository.archiveTrip(trip, archived)
+        }
     }
 
     fun deleteTrip(tripId: String) {
-        viewModelScope.launch { tripRepository.deleteTrip(tripId) }
+        launchSafe("Failed to delete trip.") { tripRepository.deleteTrip(tripId) }
     }
 
     fun addManualItem(
@@ -194,7 +206,7 @@ class TripPlannerViewModel(
         estimatedCost: Double?,
         currency: String
     ) {
-        viewModelScope.launch {
+        launchSafe("Failed to add itinerary item.") {
             val fallbackCoord = EgyptianDestinations.all.firstOrNull {
                 title.contains(it.nameEn, ignoreCase = true)
             }?.center
@@ -216,19 +228,23 @@ class TripPlannerViewModel(
     }
 
     fun updateItem(item: ItineraryItem) {
-        viewModelScope.launch { tripRepository.updateItineraryItem(item) }
+        launchSafe("Failed to update itinerary item.") { tripRepository.updateItineraryItem(item) }
     }
 
     fun removeItem(itemId: String) {
-        viewModelScope.launch { tripRepository.removeItineraryItem(itemId) }
+        launchSafe("Failed to remove itinerary item.") { tripRepository.removeItineraryItem(itemId) }
     }
 
     fun moveItemWithinDay(dayId: String, itemId: String, moveUp: Boolean) {
-        viewModelScope.launch { tripRepository.moveItemWithinDay(dayId, itemId, moveUp) }
+        launchSafe("Failed to reorder itinerary item.") {
+            tripRepository.moveItemWithinDay(dayId, itemId, moveUp)
+        }
     }
 
     fun moveItemToDay(item: ItineraryItem, newDayId: String) {
-        viewModelScope.launch { tripRepository.moveItemToAnotherDay(item, newDayId) }
+        launchSafe("Failed to move itinerary item.") {
+            tripRepository.moveItemToAnotherDay(item, newDayId)
+        }
     }
 
     fun calculateRouteForPoints(points: List<GeoPoint>) {
@@ -238,10 +254,21 @@ class TripPlannerViewModel(
         }
         viewModelScope.launch {
             _isCalculatingRoute.value = true
-            routingProvider.calculateRoute(points).onSuccess { summary ->
-                _routeState.value = summary
+            try {
+                routingProvider.calculateRoute(points)
+                    .onSuccess { summary ->
+                        _routeState.value = summary
+                    }
+                    .onFailure { err ->
+                        _operationError.update { err.localizedMessage ?: "Failed to calculate route." }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _operationError.update { e.localizedMessage ?: "Failed to calculate route." }
+            } finally {
+                _isCalculatingRoute.value = false
             }
-            _isCalculatingRoute.value = false
         }
     }
 
@@ -257,21 +284,33 @@ class TripPlannerViewModel(
         amount: Double,
         currency: String
     ) {
-        viewModelScope.launch {
+        launchSafe("Failed to add expense.") {
             tripRepository.addExpense(tripId, title, category, kind, amount, currency)
         }
     }
 
     fun deleteExpense(expenseId: String) {
-        viewModelScope.launch { tripRepository.deleteExpense(expenseId) }
+        launchSafe("Failed to delete expense.") { tripRepository.deleteExpense(expenseId) }
     }
 
     fun addNote(tripId: String, title: String, content: String) {
-        viewModelScope.launch { tripRepository.addNote(tripId, title, content) }
+        launchSafe("Failed to save travel note.") { tripRepository.addNote(tripId, title, content) }
     }
 
     fun deleteNote(noteId: String) {
-        viewModelScope.launch { tripRepository.deleteNote(noteId) }
+        launchSafe("Failed to delete travel note.") { tripRepository.deleteNote(noteId) }
+    }
+
+    fun addCompanion(tripId: String, name: String, isChild: Boolean) {
+        launchSafe("Failed to add travel companion.") {
+            tripRepository.addCompanion(tripId, name, isChild)
+        }
+    }
+
+    fun deleteCompanion(companionId: String) {
+        launchSafe("Failed to delete travel companion.") {
+            tripRepository.deleteCompanion(companionId)
+        }
     }
 
     fun recordBooking(
@@ -283,7 +322,7 @@ class TripPlannerViewModel(
         amount: Double?,
         currency: String
     ) {
-        viewModelScope.launch {
+        launchSafe("Failed to save external booking.") {
             bookingRepository.recordExternalBooking(
                 tripId = tripId,
                 title = title,
@@ -295,16 +334,35 @@ class TripPlannerViewModel(
                 checkInOrStartIso = null,
                 checkOutOrEndIso = null,
                 externalUrl = null
-            )
+            ).onFailure { err ->
+                _operationError.update { err.localizedMessage ?: "Failed to save external booking." }
+            }
         }
     }
 
     fun updateBookingStatus(bookingId: String, next: BookingStatus) {
-        viewModelScope.launch { bookingRepository.transitionStatus(bookingId, next) }
+        launchSafe("Failed to update booking status.") {
+            bookingRepository.transitionStatus(bookingId, next)
+                .onFailure { err ->
+                    _operationError.update { err.localizedMessage ?: "Failed to update booking status." }
+                }
+        }
     }
 
     fun deleteBooking(bookingId: String) {
-        viewModelScope.launch { bookingRepository.deleteBooking(bookingId) }
+        launchSafe("Failed to delete booking.") { bookingRepository.deleteBooking(bookingId) }
+    }
+
+    private fun launchSafe(fallbackMessage: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _operationError.update { e.localizedMessage ?: fallbackMessage }
+            }
+        }
     }
 
     fun buildShareText(trip: Trip, days: List<TripDay>, items: List<ItineraryItem>): String =

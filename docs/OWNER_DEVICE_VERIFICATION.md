@@ -3,11 +3,11 @@
 ## AI Studio Container vs. Owner Device Verification Boundary
 
 - **Verified in AI Studio Container (JVM / Robolectric / Gradle)**:
-  - Gradle build (`compile_applet`, `:app:assembleDebug`, `:app:processReleaseGoogleServices`).
+  - Gradle build (`compile_applet`, `:app:assembleDebug`, `:app:processReleaseGoogleServices`, `:app:minifyReleaseWithR8`, `:app:compileDebugAndroidTestKotlin`).
   - Android Lint (`:app:lintDebug` — 0 errors).
-  - `37` automated unit, Room DB, network resilience, Firebase unavailable/App Check fail-closed, and Robolectric Compose UI CUJ tests (`:app:testDebugUnitTest`).
+  - `47` automated unit, Room DB, network resilience, Firebase unavailable/App Check fail-closed, and Robolectric Compose UI CUJ tests (`:app:testDebugUnitTest`).
 - **Requires Owner Physical Device / Local Emulator & GitHub Repo**:
-  - The AI Studio container has no ADB device, live GPU MapLibre OpenGL surface, hardware GPS receiver, live Firebase App Check token exchange against project `gen-lang-client-0012315062`, or GitHub Actions execution.
+  - The AI Studio container has no ADB device, release upload keystore, live GPU MapLibre OpenGL surface, hardware GPS receiver, live Firebase App Check token exchange against project `gen-lang-client-0012315062`, or GitHub Actions execution (`./gradlew :app:connectedDebugAndroidTest` runs on device/emulator).
 
 ---
 

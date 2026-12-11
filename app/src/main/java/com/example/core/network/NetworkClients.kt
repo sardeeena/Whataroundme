@@ -46,7 +46,7 @@ class MalformedProviderResponseException(
 ) : IllegalStateException("$provider returned an invalid response payload.", cause)
 
 object NetworkClients {
-    private const val USER_AGENT = "WhatAroundMe-Android/1.0 (https://github.com/what-around-me; travel-assistant)"
+    internal const val USER_AGENT = "WhatAroundMe-Android/1.0 (https://github.com/sardeeena/Whataroundme; travel-assistant)"
 
     private val userAgentInterceptor = Interceptor { chain ->
         val request = chain.request().newBuilder()

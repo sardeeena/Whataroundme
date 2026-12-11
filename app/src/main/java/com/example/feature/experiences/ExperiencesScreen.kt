@@ -214,8 +214,8 @@ fun ExperiencesScreen(
             } else if (state.experiences.isEmpty() && !state.isLoading) {
                 EmptyStatePanel(
                     icon = Icons.Outlined.Sailing,
-                    title = if (language == AppLanguage.ARABIC) "لم يتم العثور على تجارب" else "No activities matched",
-                    subtitle = state.errorMessage ?: "Select another destination or clear category filter.",
+                    title = stringResource(R.string.experiences_empty_title),
+                    subtitle = state.errorMessage ?: stringResource(R.string.experiences_empty_subtitle),
                     action = {
                         Button(onClick = {
                             viewModel.selectCategory(null)
@@ -262,7 +262,7 @@ fun ExperiencesScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Text("Operator: ${exp.operator.name}", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.experiences_operator_format, exp.operator.name), style = MaterialTheme.typography.titleSmall)
                 exp.meetingPoint?.let { mp ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.LocationOn, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -276,7 +276,7 @@ fun ExperiencesScreen(
                 ) {
                     Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (language == AppLanguage.ARABIC) "استكشاف التوافر والأسعار على GetYourGuide" else "Check Partner Availability (GetYourGuide)")
+                    Text(stringResource(R.string.experiences_partner_check_full))
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -419,7 +419,7 @@ private fun ExperienceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = experience.operator.phone?.let { "Tel: $it" } ?: experience.locationName,
+                    text = experience.operator.phone?.let { stringResource(R.string.experiences_tel_format, it) } ?: experience.locationName,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -427,7 +427,7 @@ private fun ExperienceCard(
                 FilledTonalButton(onClick = onExternalSearch) {
                     Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (language == AppLanguage.ARABIC) "بحث الشركاء" else "Partner Check")
+                    Text(stringResource(R.string.experiences_partner_check_short))
                 }
             }
         }

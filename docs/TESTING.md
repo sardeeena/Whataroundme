@@ -2,26 +2,28 @@
 
 ## Execution Environment
 
-- **Build Verification**: `compile_applet`, `./gradlew :app:assembleDebug`, and `./gradlew :app:processReleaseGoogleServices` — **PASSED**.
-- **Automated Test Command**: `./gradlew :app:testDebugUnitTest` (JVM + Robolectric `4.16.1` at `@Config(sdk = [36])`) — **PASSED (37 tests, 0 failures, 0 errors, 0 skipped)**.
-- **Android Lint Command**: `./gradlew :app:lintDebug` — **PASSED (0 errors, 96 warnings; 0 backup/extraction/ApplySharedPref warnings)**.
-- **Emulator / Physical Device Tests (`androidTest`)**: **NOT EXECUTED** (no Android emulator or ADB runtime available in container).
-- **GitHub Actions Remote Run**: **NOT EXECUTED FROM CONTAINER** (runs on GitHub after owner manually pushes files).
+- **Build & Shrinker Verification**: `:app:assembleDebug`, `:app:processReleaseGoogleServices`, `:app:minifyReleaseWithR8`, and `compile_applet` — **PASSED**.
+- **Automated JVM/Robolectric Suite**: `:app:testDebugUnitTest` (JVM + Robolectric `4.16.1` at `@Config(sdk = [36])` with container env `GRADLE_USER_HOME=/root/.gradle JAVA_TOOL_OPTIONS="-Duser.home=/home/appuser"` pointing Robolectric's local artifact resolver to `/home/appuser/.m2`) — **PASSED (`47` tests, `0` failures, `0` errors, `0` skipped)**.
+- **Android Lint**: `./gradlew :app:lintDebug` — **PASSED (`0` errors)**.
+- **Instrumentation Suite (`androidTest`)**: `./gradlew :app:compileDebugAndroidTestKotlin` — **PASSED (compiled cleanly)**; runtime execution **NOT EXECUTED** (no Android emulator or ADB runtime available in container).
+- **GitHub Actions Remote Run**: **NOT EXECUTED FROM CONTAINER** (runs on GitHub after owner manually exports and pushes files).
 
-## Executed Automated Tests
+## Executed Automated Tests (`47` Passing in `:app:testDebugUnitTest`)
 
-### 1. Pure JVM Unit Tests (`UnitTests.kt` — 9 tests + `ExampleUnitTest.kt` — 1 test)
+### 1. Pure JVM Unit Tests (`UnitTests.kt` — 10 tests + `ExampleUnitTest.kt` — 1 test)
 - `SearchNormalizer`: Arabic diacritics/hamza/taa-marbuta normalization, Arabic/English/transliteration category & destination mapping.
 - `GeoUtils`, `CurrencyFormatter`, `DateUtils`: Haversine distance, bounding boxes, km/mi & EGP formatting, Egyptian phone normalization, ISO-8601 calculations.
 - `BudgetCalculator`: Separation of Estimated, Confirmed, and Actual expenses, remaining budget, per-person estimate.
-- `ItineraryConflictDetector`: Critical date errors, overlapping windows, tight transfers, missing meeting points, opening-hours violations.
+- `ItineraryConflictDetector`: Critical date errors, overlapping windows, tight transfers (including `Locale.US` decimal/time formatting assertions under `ar-EG` default locale), missing meeting points, opening-hours violations.
 - `BookingStatus`: Lifecycle transition matrix (`DRAFT`, `PENDING`, `CONFIRMED`, `CANCELLED`, `FAILED`, `COMPLETED`).
 - `OsrmRoutingProvider` fallback + `UnconfiguredPartnerBookingAdapter` honest error handling.
 
-### 2. Room Database & Repository Integration Tests (`DatabaseAndRepositoryTest.kt` — 10 tests, Robolectric + in-memory Room)
-- Trip graph CRUD, day generation, item reordering, cross-day moves, expense/note persistence.
-- Deep atomic trip duplication (`TripDao.duplicateTripAtomically` + `TripRepository.duplicateTrip`): copies destinations (preserving `sortOrder`), days, itinerary items (remapping `dayId`), notes, expenses (`linkedBookingId = null`), leaves source untouched, never duplicates bookings.
+### 2. Room Database & Repository Integration Tests (`DatabaseAndRepositoryTest.kt` — 13 tests, Robolectric + in-memory Room)
+- Trip graph CRUD, day generation, item reordering, cross-day moves, expense/note/companion persistence.
+- `TravelCompanion` CRUD (`addCompanion`, `observeCompanions`, `deleteCompanion`) + atomic copy under fresh UUIDs in `duplicateTrip`.
+- Atomic `updateTripDetails` metadata/destination/date updates (expanding and shrinking day counts) while preserving itinerary items without FK-cascade loss.
 - **Rollback Verification**: Child FK insertion failure (`duplicateTripGraph`) AND cross-trip unmapped `dayId` (`IllegalStateException` in `duplicateTrip`) both roll back atomically without creating partial rows or silently dropping itinerary items.
+- **Strict Input Validation (M8.2)**: Verifies `IllegalArgumentException` on blank trip/item/companion/note fields, invalid/reversed dates, reversed item hours, negative item costs, and non-finite (`NaN`/`Infinity`) trip budgets & expenses.
 - **Booking Amount Validation (M8.1)**: Rejects `Double.NaN`, `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `-0.01`, and `-500.0`; preserves `0.0` and positive finite amounts (`4250.50`).
 - **Booking Concurrency & Provenance**: `6` concurrent `async` submissions with shared `idempotencyKey`, `markProviderVerified` rejection for user-reported records, and blank-title rejection.
 - `PlaceRepository` favorites, search history, offline `cached_places` fallback, and 7-day stale cache pruning.
@@ -29,23 +31,27 @@
 - `HonestAccommodationProvider` partner deep-link builder & `SecurityValidators` HTTPS normalization.
 - `AiTravelAssistantRepository.executeConfirmedAction` persisting grounded trips and items only upon confirmation.
 
-### 3. Network, Firebase Availability & AI Parsing Tests (`NetworkReliabilityTest.kt` — 9 tests)
-- Photon HTTP 429 & 5xx automatic failover to Nominatim.
-- Combined Photon + Nominatim failure surfacing `ProviderHttpException`.
-- Overpass malformed JSON (`MalformedProviderResponseException`) and `NaN` / out-of-range coordinate filtering.
-- Empty provider payloads & `CancellationException` structured concurrency propagation.
-- `SocketTimeoutException` recovery via Room offline `cached_places` fallback.
-- `OsrmRoutingProvider` valid GeoJSON route parsing and HTTP 500 straight-line fallback.
-- `AiTravelAssistantRepository.parsePlannerJson` fenced JSON extraction and malformed JSON error handling.
-- **Firebase Unavailable Behavior (M8.1)**: Verifies `FirebaseRuntimeStatus(UNCONFIGURED)` sets `DefaultProviderStatusCatalog` `firebase_ai_logic` `isEnabled=false` / `isConfigured=false`, emits `AssistantStreamEvent.Failed` cleanly, and keeps offline Room trips & OSM discovery usable.
-- **App Check Fail-Closed (M8.1)**: Verifies `configureAppCheck(isDebugBuild = false)` with missing resources does not crash and does not treat debug intent tokens as release credentials.
+### 3. Network, Firebase Availability & AI Tool Dispatch Tests (`NetworkReliabilityTest.kt` — 11 tests)
+- `NetworkClients.USER_AGENT` verification (`WhatAroundMe-Android/1.0` + GitHub repo identifier).
+- Photon HTTP 429 & 5xx automatic failover to Nominatim, combined failure `ProviderHttpException`, malformed JSON, `NaN`/out-of-range coordinate filtering, empty payloads, and `CancellationException` propagation.
+- `SocketTimeoutException` recovery via Room offline `cached_places` fallback & `OsrmRoutingProvider` GeoJSON parsing + HTTP 500 straight-line fallback.
+- `AiTravelAssistantRepository`: fenced JSON parser, `dispatchGroundedTools` reporting explicit `"cached_offline_fallback (...)"` when place provider fails with cached data, explicit `"error: ..."` statuses when stay/experience/routing fail, safe fallback when `proposedBudget` is non-finite (`"NaN"`), `FirebaseRuntimeStatus(UNCONFIGURED)` fail-safe, and `configureAppCheck(isDebugBuild = false)` fail-closed check.
 
-### 4. Compose UI CUJ Tests (`ExampleRobolectricTest.kt` — 8 tests, Robolectric Compose Rule)
-- Bilingual string resource checks (`What around me?`, Arabic `nav_explore` / `app_tagline`).
-- `ExploreScreen`, `StayScreen`, `ExperiencesScreen`, `TripsScreen`, `BookingRecordCard` provenance, `ProfileScreen` Arabic RTL `LayoutDirection.Rtl`, and `TravelAssistantScreen` (verifying `assistant_firebase_unavailable_banner` when Firebase is unconfigured alongside prompt input/send UI).
+### 4. Compose UI & ViewModel CUJ Tests (`ExampleRobolectricTest.kt` — 12 tests, Robolectric Compose Rule)
+- Bilingual string resources & ActivityResultRegistryOwner preservation in `WhatAroundMeApp`.
+- `ExploreScreen`, `StayScreen`, `ExperiencesScreen`, `TripsScreen`, `BookingRecordCard` provenance, `ProfileScreen` Arabic RTL `LayoutDirection.Rtl`, and `TravelAssistantScreen` (`assistant_firebase_unavailable_banner`).
+- `ProfileViewModel.providerStatuses` reactive `StateFlow` updating live when `FirebaseRuntimeRegistry` transitions.
+- `ExploreViewModel` enforcing `allowForegroundLocation = false` from `PreferencesRepository` cleanly without querying GPS.
+- `TripDetailScreen` 5-tab layout, Edit Trip dialog, Notes & Companions tab CRUD, and destructive delete confirmation dialog gating note deletion.
+
+## Compiled On-Device Instrumentation Tests (`ExampleInstrumentedTest.kt` — Compiled Only)
+
+- **Location**: `app/src/androidTest/java/com/example/ExampleInstrumentedTest.kt` (`appPackage = "com.aistudio.whataroundme.kmtwqa"`).
+- **Coverage**: `createAndroidComposeRule<MainActivity>()` tests for real Activity launch & 5-destination Navigation switching, full Trip create + Companions & Notes persistence in Room, and Profile Arabic RTL toggle & restore.
+- **Status**: Compiled via `:app:compileDebugAndroidTestKotlin`; awaiting owner physical device/emulator execution (`./gradlew :app:connectedDebugAndroidTest`).
 
 ## Tests NOT Executed (Live / Device Only)
 
-- Live network integration against public Photon, Overpass, Nominatim, OSRM, OpenFreeMap vector tiles, and live Firebase AI Logic endpoints (requires live network + runtime device/emulator App Check attestation).
-- Live partner reservation APIs (Booking.com, Expedia Rapid, Viator, GetYourGuide — blocked pending commercial partner credentials).
-- Physical-device cold start timing, backup/restore flows, and native OpenGL MapLibre gesture/clustering rendering (see `docs/OWNER_DEVICE_VERIFICATION.md`).
+- Live network integration against public Photon, Overpass, Nominatim, OSRM, OpenFreeMap vector tiles, and live Firebase AI Logic endpoints.
+- Live partner reservation APIs (blocked pending commercial partner credentials).
+- Physical-device cold start timing, backup/restore flows, and native OpenGL MapLibre rendering (see `docs/OWNER_DEVICE_VERIFICATION.md`).

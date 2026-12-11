@@ -12,10 +12,12 @@ import com.example.core.model.SupportedCurrency
 import com.example.core.model.ThemeMode
 import com.example.core.model.UserPreferences
 import com.example.core.providers.ProviderStatusCatalog
+import com.example.core.security.FirebaseRuntimeRegistry
 import com.example.data.repository.PlaceRepository
 import com.example.data.repository.PreferencesRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -37,7 +39,13 @@ class ProfileViewModel(
     val searchHistory: StateFlow<List<SearchHistory>> = placeRepository.searchHistory
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val providerStatuses: List<ProviderConfiguration> = providerStatusCatalog.getAllConfigurations()
+    val providerStatuses: StateFlow<List<ProviderConfiguration>> = FirebaseRuntimeRegistry.status
+        .map { providerStatusCatalog.getAllConfigurations() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = providerStatusCatalog.getAllConfigurations()
+        )
 
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch { preferencesRepository.setLanguage(language) }

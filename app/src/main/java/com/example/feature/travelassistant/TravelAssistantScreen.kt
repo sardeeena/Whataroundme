@@ -273,7 +273,7 @@ fun TravelAssistantScreen(
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send",
+                            contentDescription = stringResource(R.string.assistant_send_cd),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
