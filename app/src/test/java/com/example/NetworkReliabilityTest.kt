@@ -9,16 +9,27 @@ import com.example.core.model.PlaceCategory
 import com.example.core.network.MalformedProviderResponseException
 import com.example.core.network.ProviderHttpException
 import com.example.core.network.RequestThrottler
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.res.Resources
+import com.example.core.security.AppCheckProviderMode
+import com.example.core.security.FirebaseAvailabilityState
+import com.example.core.security.FirebaseRuntimeRegistry
+import com.example.core.security.FirebaseRuntimeStatus
+import com.example.core.security.configureAppCheck
+import com.example.data.provider.DefaultProviderStatusCatalog
 import com.example.data.provider.HonestAccommodationProvider
 import com.example.data.provider.HonestExperienceProvider
 import com.example.data.provider.OsmDiscoveryProvider
 import com.example.data.provider.OsrmRoutingProvider
 import com.example.data.repository.AiTravelAssistantRepository
+import com.example.data.repository.AssistantStreamEvent
 import com.example.data.repository.ExperienceRepository
 import com.example.data.repository.PlaceRepository
 import com.example.data.repository.StayRepository
 import com.example.data.repository.TripRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -56,6 +67,7 @@ class NetworkReliabilityTest {
 
     @After
     fun teardown() {
+        FirebaseRuntimeRegistry.resetForTesting()
         db.close()
     }
 
@@ -254,5 +266,71 @@ class NetworkReliabilityTest {
 
         assertNull(aiRepo.parsePlannerJson("I cannot produce JSON right now"))
         assertNull(aiRepo.parsePlannerJson("   "))
+    }
+
+    @Test
+    fun `firebase unavailable status disables cloud AI honestly while keeping offline repositories usable`() = runTest {
+        val unconfiguredStatus = FirebaseRuntimeStatus(
+            state = FirebaseAvailabilityState.UNCONFIGURED,
+            isConfigResourcePresent = false,
+            isDefaultAppInitialized = false,
+            isAppCheckInstalled = false,
+            appCheckMode = AppCheckProviderMode.NONE,
+            diagnosticSummary = "Firebase configuration missing for this build."
+        )
+        FirebaseRuntimeRegistry.overrideForTesting(unconfiguredStatus)
+
+        val catalog = DefaultProviderStatusCatalog { FirebaseRuntimeRegistry.status.value }
+        val configs = catalog.getAllConfigurations()
+        val aiCfg = configs.first { it.providerId == "firebase_ai_logic" }
+        assertFalse(aiCfg.isEnabled)
+        assertFalse(aiCfg.isConfigured)
+        assertTrue(aiCfg.statusNote.contains("missing", ignoreCase = true))
+
+        // Core local/discovery providers remain enabled even when Firebase is unavailable
+        assertTrue(configs.first { it.providerId == "osm_discovery" }.isEnabled)
+        assertTrue(configs.first { it.providerId == "osrm_public" }.isEnabled)
+
+        val osm = zeroThrottleProvider(OkHttpClient())
+        val placeRepo = PlaceRepository(osm, db.discoveryLocalDao())
+        val tripRepo = TripRepository(db.tripDao())
+        val aiRepo = AiTravelAssistantRepository(
+            placeRepository = placeRepo,
+            stayRepository = StayRepository(HonestAccommodationProvider(osm)),
+            experienceRepository = ExperienceRepository(HonestExperienceProvider(osm)),
+            routingProvider = OsrmRoutingProvider(),
+            tripRepository = tripRepo,
+            firebaseStatusProvider = { unconfiguredStatus }
+        )
+
+        val events = aiRepo.processPrompt("Plan Cairo trip", activeTrip = null, currentLocation = null, preferredCurrency = "EGP").toList()
+        assertEquals(1, events.size)
+        assertTrue(events.first() is AssistantStreamEvent.Failed)
+        val failed = events.first() as AssistantStreamEvent.Failed
+        assertTrue(failed.message.contains("offline", ignoreCase = true))
+
+        // Offline Room Trip operations continue working normally
+        val created = tripRepo.createTrip("Offline Trip", listOf("Cairo"), "2026-12-20", "2026-12-22", 2, 0, 5000.0, "EGP", "", "")
+        assertEquals("Offline Trip", tripRepo.getTripByIdSync(created.id)?.name)
+    }
+
+    @Test
+    fun `configureAppCheck fails closed when Firebase config or release recaptcha key is missing without crashing`() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val emptyResources = object : Resources(baseContext.assets, baseContext.resources.displayMetrics, baseContext.resources.configuration) {
+            @Deprecated("Deprecated in Java")
+            override fun getIdentifier(name: String?, defType: String?, defPackage: String?): Int = 0
+        }
+        val missingConfigContext = object : ContextWrapper(baseContext) {
+            override fun getResources(): Resources = emptyResources
+        }
+
+        // Release mode with missing recaptcha_site_key must NOT treat debug intent token as release credentials
+        val debugTokenIntent = Intent().putExtra("FIREBASE_APPCHECK_DEBUG_TOKEN", "should-never-be-used-in-release")
+        val releaseStatus = configureAppCheck(missingConfigContext, debugTokenIntent, isDebugBuild = false)
+        assertFalse(releaseStatus.isAiAvailable)
+        assertFalse(releaseStatus.isAppCheckInstalled)
+        assertEquals(AppCheckProviderMode.NONE, releaseStatus.appCheckMode)
+        assertFalse(releaseStatus.hasDebugTokenExtra)
     }
 }

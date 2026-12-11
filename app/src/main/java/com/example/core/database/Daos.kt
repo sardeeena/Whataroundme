@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 
 @Dao
 interface TripDao {
@@ -109,6 +110,83 @@ interface TripDao {
         insertTrip(trip)
         if (destinations.isNotEmpty()) insertDestinations(destinations)
         if (days.isNotEmpty()) insertDays(days)
+    }
+
+    @Transaction
+    suspend fun duplicateTripAtomically(
+        sourceTripId: String,
+        newTripId: String = UUID.randomUUID().toString(),
+        nowEpochMs: Long = System.currentTimeMillis(),
+        copySuffix: String = " (Copy)"
+    ): TripEntity? {
+        val original = getTripById(sourceTripId) ?: return null
+        val origDestinations = getDestinationsSync(sourceTripId)
+        val origDays = getDaysSync(sourceTripId)
+        val origItems = getItineraryItemsSync(sourceTripId)
+        val origNotes = getNotesSync(sourceTripId)
+        val origExpenses = getExpensesSync(sourceTripId)
+
+        val copyTrip = original.copy(
+            id = newTripId,
+            name = "${original.name}$copySuffix",
+            isArchived = false,
+            createdAtEpochMs = nowEpochMs,
+            updatedAtEpochMs = nowEpochMs
+        )
+
+        val newDestinations = origDestinations.mapIndexed { index, dest ->
+            dest.copy(
+                id = UUID.randomUUID().toString(),
+                tripId = newTripId,
+                sortOrder = dest.sortOrder.takeIf { it >= 0 } ?: index
+            )
+        }
+
+        val dayIdMap = HashMap<String, String>(origDays.size)
+        val newDays = origDays.map { d ->
+            val newDayId = UUID.randomUUID().toString()
+            dayIdMap[d.id] = newDayId
+            d.copy(id = newDayId, tripId = newTripId)
+        }
+
+        val copiedItems = origItems.map { item ->
+            val mappedDayId = dayIdMap[item.dayId]
+                ?: throw IllegalStateException(
+                    "Cannot duplicate trip '$sourceTripId': itinerary item '${item.id}' ('${item.title}') references missing or unmapped day '${item.dayId}'."
+                )
+            item.copy(
+                id = UUID.randomUUID().toString(),
+                tripId = newTripId,
+                dayId = mappedDayId
+            )
+        }
+
+        val copiedNotes = origNotes.map { note ->
+            note.copy(
+                id = UUID.randomUUID().toString(),
+                tripId = newTripId,
+                updatedAtEpochMs = nowEpochMs
+            )
+        }
+
+        val copiedExpenses = origExpenses.map { expense ->
+            expense.copy(
+                id = UUID.randomUUID().toString(),
+                tripId = newTripId,
+                linkedBookingId = null,
+                createdAtEpochMs = nowEpochMs
+            )
+        }
+
+        duplicateTripGraph(
+            trip = copyTrip,
+            destinations = newDestinations,
+            days = newDays,
+            items = copiedItems,
+            notes = copiedNotes,
+            expenses = copiedExpenses
+        )
+        return copyTrip
     }
 
     @Transaction

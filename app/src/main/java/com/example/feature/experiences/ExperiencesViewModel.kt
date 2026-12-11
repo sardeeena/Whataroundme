@@ -161,6 +161,8 @@ class ExperiencesViewModel(
                 externalUrl = buildExternalPartnerUrl(exp)
             ).onSuccess {
                 _uiState.update { it.copy(statusMessage = "External activity booking saved as user-reported (unverified).") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(statusMessage = err.localizedMessage ?: "Could not save external activity booking.") }
             }
         }
     }

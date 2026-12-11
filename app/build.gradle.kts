@@ -79,7 +79,17 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
+  it.contains("release", ignoreCase = true) || it.contains("bundle", ignoreCase = true)
+}
+
+googleServices {
+  missingGoogleServicesStrategy = if (isReleaseBuildRequested) {
+    MissingGoogleServicesStrategy.ERROR
+  } else {
+    MissingGoogleServicesStrategy.WARN
+  }
+}
 
 ksp {
   arg("room.schemaLocation", "$projectDir/schemas")

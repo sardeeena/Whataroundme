@@ -262,6 +262,81 @@ class DatabaseAndRepositoryTest {
     }
 
     @Test
+    fun `duplicateTrip fails and rolls back atomically when itinerary item references unmapped dayId`() = runTest {
+        val tripA = tripRepository.createTrip(
+            name = "Primary Luxor",
+            destinationNames = listOf("Luxor"),
+            startDateIso = "2026-12-20",
+            endDateIso = "2026-12-21",
+            adults = 2,
+            children = 0,
+            totalBudget = 10_000.0,
+            currency = "EGP",
+            preferences = "",
+            notes = ""
+        )
+        val tripB = tripRepository.createTrip(
+            name = "Other Aswan",
+            destinationNames = listOf("Aswan"),
+            startDateIso = "2026-12-22",
+            endDateIso = "2026-12-22",
+            adults = 2,
+            children = 0,
+            totalBudget = 5_000.0,
+            currency = "EGP",
+            preferences = "",
+            notes = ""
+        )
+        val dayB = tripRepository.getDaysSync(tripB.id).first()
+        tripRepository.addNote(tripA.id, "Keep", "Safe note")
+        tripRepository.addExpense(tripA.id, "Guide", ExpenseCategory.ACTIVITIES, ExpenseKind.ESTIMATED, 500.0, "EGP")
+
+        // Insert an itinerary item in tripA whose dayId points to tripB's day (satisfies SQLite FK, unmappable in tripA's dayIdMap)
+        db.tripDao().insertItineraryItem(
+            ItineraryItemEntity(
+                id = "cross-trip-corrupt-item",
+                tripId = tripA.id,
+                dayId = dayB.id,
+                title = "Cross-Trip Day Item",
+                type = "ATTRACTION",
+                startTimeMinutes = null,
+                endTimeMinutes = null,
+                latitude = null,
+                longitude = null,
+                address = null,
+                meetingPoint = null,
+                openingHours = null,
+                notes = "",
+                estimatedCost = null,
+                currency = "EGP",
+                providerId = null,
+                externalPlaceId = null,
+                sortOrder = 0,
+                origin = "USER_REPORTED"
+            )
+        )
+
+        val tripsBefore = tripRepository.allTrips.first().size
+        var failure: Throwable? = null
+        try {
+            tripRepository.duplicateTrip(tripA.id)
+        } catch (t: Throwable) {
+            failure = t
+        }
+
+        assertNotNull("Unmapped itinerary dayId must fail rather than silently dropping items", failure)
+        assertTrue(failure is IllegalStateException)
+        // Atomic rollback: no extra trip or partial child records created
+        val tripsAfter = tripRepository.allTrips.first()
+        assertEquals(tripsBefore, tripsAfter.size)
+        assertTrue(tripsAfter.none { it.name.contains("(Copy)") })
+        // Original trips intact
+        assertEquals(1, tripRepository.getItemsSync(tripA.id).size)
+        assertEquals(1, tripRepository.getNotesSync(tripA.id).size)
+        assertEquals(1, tripRepository.getExpensesSync(tripA.id).size)
+    }
+
+    @Test
     fun `booking repository handles concurrent duplicate idempotencyKey and blocks user-reported verification`() = runBlocking {
         val trip = tripRepository.createTrip("Aswan Cruise", listOf("Aswan"), "2026-12-28", "2026-12-30", 2, 0, 15000.0, "EGP", "", "")
         val sharedKey = "concurrent-race-key-99"
@@ -297,7 +372,7 @@ class DatabaseAndRepositoryTest {
         val verifyAttempt = bookingRepository.markProviderVerified(saved.id, "FAKE-PROVIDER-ID")
         assertTrue(verifyAttempt.isFailure)
 
-        // Blank title or negative amount are rejected
+        // Blank title rejected
         assertTrue(
             bookingRepository.recordExternalBooking(
                 tripId = trip.id,
@@ -312,20 +387,68 @@ class DatabaseAndRepositoryTest {
                 externalUrl = null
             ).isFailure
         )
-        assertTrue(
-            bookingRepository.recordExternalBooking(
+    }
+
+    @Test
+    fun `booking repository rejects NaN infinities and negatives while preserving zero and positive amounts`() = runTest {
+        val trip = tripRepository.createTrip("Sinai Booking Check", listOf("Dahab"), "2026-12-28", "2026-12-30", 2, 0, 10_000.0, "EGP", "", "")
+
+        val invalidAmounts = listOf(
+            Double.NaN,
+            Double.POSITIVE_INFINITY,
+            Double.NEGATIVE_INFINITY,
+            -0.01,
+            -500.0
+        )
+        invalidAmounts.forEach { badAmount ->
+            val res = bookingRepository.recordExternalBooking(
                 tripId = trip.id,
-                title = "Valid Hotel",
+                title = "Invalid Amount Stay",
                 itemType = ItineraryItemType.ACCOMMODATION,
                 providerName = "Booking.com",
-                confirmationReference = "R1",
-                amount = -50.0,
+                confirmationReference = "REF",
+                amount = badAmount,
                 currency = "EGP",
                 checkInOrStartIso = null,
                 checkOutOrEndIso = null,
                 externalUrl = null
-            ).isFailure
+            )
+            assertTrue("Expected failure for amount=$badAmount", res.isFailure)
+            assertTrue(res.exceptionOrNull() is IllegalArgumentException)
+        }
+
+        val zeroRes = bookingRepository.recordExternalBooking(
+            tripId = trip.id,
+            title = "Free Walk Deposit",
+            itemType = ItineraryItemType.ACTIVITY,
+            providerName = "Local Operator",
+            confirmationReference = "FREE-0",
+            amount = 0.0,
+            currency = "EGP",
+            checkInOrStartIso = null,
+            checkOutOrEndIso = null,
+            externalUrl = null,
+            idempotencyKey = "amount-zero-key"
         )
+        assertTrue(zeroRes.isSuccess)
+        assertEquals(0.0, zeroRes.getOrThrow().amount!!, 0.0)
+
+        val positiveRes = bookingRepository.recordExternalBooking(
+            tripId = trip.id,
+            title = "Dahab Dive Pass",
+            itemType = ItineraryItemType.EXCURSION,
+            providerName = "GetYourGuide",
+            confirmationReference = "POS-4250",
+            amount = 4250.50,
+            currency = "EGP",
+            checkInOrStartIso = null,
+            checkOutOrEndIso = null,
+            externalUrl = null,
+            idempotencyKey = "amount-positive-key"
+        )
+        assertTrue(positiveRes.isSuccess)
+        assertEquals(4250.50, positiveRes.getOrThrow().amount!!, 0.001)
+        assertEquals(2, bookingRepository.observeTripBookings(trip.id).first().size)
     }
 
     @Test

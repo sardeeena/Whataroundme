@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.2-m8.1] - 2026-12-11
+
+### Fixed & Hardened (M8.1 — CI Recovery, Firebase Configuration & Data Integrity)
+- **GitHub Actions CI Fix**: Upgraded `.github/workflows/android-ci.yml` from `android-actions/setup-android@v3` (which failed with `Failed to find package 'tools'`) to `v4`, installing `platform-tools`, `platforms;android-36.1`, and `build-tools;36.0.0`.
+- **Firebase Config & Runtime Resilience**: Confirmed `app/google-services.json` and `firebase_applet_config.xml` (`gen-lang-client-0012315062`, `com.aistudio.whataroundme.kmtwqa`), configured `MissingGoogleServicesStrategy.ERROR` on release/bundle tasks while keeping `WARN` for offline/debug builds, added `FirebaseRuntimeRegistry` (`CONFIGURED_AND_INITIALIZED` / `UNCONFIGURED` / `INITIALIZATION_FAILED`), wired dynamic status into `DefaultProviderStatusCatalog`, added non-blocking preflight checks in `AiTravelAssistantRepository` + unavailable disclosure banner in `TravelAssistantScreen`, and eliminated redundant `.toString()` warnings.
+- **Fail-Closed Atomic Trip Duplication**: Added `@Transaction TripDao.duplicateTripAtomically()` and replaced `mapNotNull` with strict `dayId` mapping that throws `IllegalStateException` and rolls back atomically on unmapped foreign keys instead of silently dropping itinerary items; surfaced `operationError` snackbar in `TripPlannerViewModel` / `TripsScreen`.
+- **Finite Booking Amount Validation**: Updated `BookingRepository.recordExternalBooking()` to reject `NaN`, `+Infinity`, `-Infinity`, and negative numbers via `!amount.isFinite() || amount < 0.0` while preserving `0.0` and positive finite amounts; surfaced validation failures in `StayViewModel` / `ExperiencesViewModel`.
+- **Verification & Docs**: Expanded automated test suite to `37` passing JVM/Robolectric tests (`0` failures, `0` errors, `0` skipped) and added `docs/M8_1_IMPLEMENTATION_REPORT.md` + updated M8.1 docs.
+
 ## [1.0.1-m8] - 2026-12-11
 
 ### Fixed & Hardened (M8 — Reliability, Data Integrity & AI Studio Compatibility)

@@ -61,6 +61,7 @@ import com.example.core.model.BookingKind
 import com.example.core.model.BookingProviderReference
 import com.example.core.model.BookingStatus
 import com.example.core.model.ItineraryItemType
+import com.example.core.security.FirebaseRuntimeRegistry
 import com.example.feature.tripplanner.BookingRecordCard
 import com.example.feature.tripplanner.TripPlannerViewModel
 import com.example.feature.tripplanner.TripsScreen
@@ -161,6 +162,7 @@ class ExampleRobolectricTest {
 
     @After
     fun teardown() {
+        FirebaseRuntimeRegistry.resetForTesting()
         db.close()
     }
 
@@ -302,7 +304,8 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `travel assistant screen renders grounded prompt UI`() {
+    fun `travel assistant screen renders grounded prompt UI and unavailable disclosure when firebase unconfigured`() {
+        FirebaseRuntimeRegistry.resetForTesting()
         val aiRepo = AiTravelAssistantRepository(placeRepo, stayRepo, expRepo, OsrmRoutingProvider(), tripRepo)
         val assistantVm = TravelAssistantViewModel(aiRepo, tripRepo, locationTracker)
 
@@ -318,6 +321,7 @@ class ExampleRobolectricTest {
             }
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("assistant_firebase_unavailable_banner").assertIsDisplayed()
         composeTestRule.onNodeWithTag("assistant_input").assertIsDisplayed()
         composeTestRule.onNodeWithTag("assistant_send_button").assertIsDisplayed()
     }

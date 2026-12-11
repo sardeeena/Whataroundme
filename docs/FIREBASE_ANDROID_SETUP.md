@@ -1,6 +1,6 @@
 # Firebase Android Setup (`What around me?`)
 
-## Provisioned Firebase Identity
+## Provisioned Firebase Identity (Verified in AI Studio Workspace)
 
 | Property | Value | Source File |
 |---|---|---|
@@ -14,20 +14,33 @@
 
 ---
 
-## Gradle & Dependency Configuration
+## M8.1 Investigation: Repository vs. Workspace Discrepancy
 
-- **Google Services Plugin**: `com.google.gms.google-services` (`4.5.0`) applied in `app/build.gradle.kts` with `MissingGoogleServicesStrategy.WARN` and `gradle.properties` `googleServices.missing.passthrough=true`.
-- **Firebase BoM**: `com.google.firebase:firebase-bom:35.1.0`.
-- **Active Firebase Products**:
-  - `com.google.firebase:firebase-ai` (Firebase AI Logic SDK for Gemini)
-  - `com.google.firebase:firebase-appcheck-debug` (Debug token attestation)
-  - `com.google.firebase:firebase-appcheck-recaptcha` (Release reCAPTCHA attestation)
-- **Not Active in M8**: `firebase-firestore` and `firebase-auth` remain commented out in `app/build.gradle.kts` (`What around me?` uses local-first Room storage for MVP/M8; cloud sync is out of scope for M8).
+- Public repository commit `cb4c9511fa0a5e74736af3641ee8a07e8d015601` lacked `app/google-services.json`.
+- Inspection of the AI Studio Android workspace confirms **both `app/google-services.json` and `app/src/main/res/values/firebase_applet_config.xml` ARE present on disk**, provisioned for Firebase project `gen-lang-client-0012315062` and Android package `com.aistudio.whataroundme.kmtwqa` (matching `defaultConfig.applicationId` cleanly).
+- Neither `app/google-services.json` nor `firebase_applet_config.xml` is listed in `/.gitignore` or `/app/.gitignore`. When exporting from AI Studio and committing manually to GitHub, **make sure both files are staged and pushed** so the remote repository stays synchronized with the AI Studio project.
 
 ---
 
-## Security & Secret Hygiene
+## Gradle & Build Behavior (`app/build.gradle.kts`)
 
-- **No `.env` or `BuildConfig` Gemini API Keys**: `.env.example` contains no `GEMINI_API_KEY`; Gemini access is authenticated exclusively via Firebase Project configuration + Firebase App Check (`Firebase.ai`).
-- **Source Control Tracking**: `.gitignore` excludes `.env`, `local.properties`, `debug.keystore`, `.gradle`, and `/build`, while `app/google-services.json` and `app/src/main/res/values/firebase_applet_config.xml` are tracked project configuration files (containing public Firebase project identifiers and reCAPTCHA site key—never private backend credentials or Gemini API keys).
-- **CI Compatibility**: Even if `google-services.json` were omitted in a derivative fork, `MissingGoogleServicesStrategy.WARN` prevents Gradle config failure during unit test/lint runs.
+- **Google Services Plugin**: `com.google.gms.google-services` (`4.5.0`) + `Firebase BoM` (`35.1.0`: `firebase-ai`, `firebase-appcheck-debug`, `firebase-appcheck-recaptcha`).
+- **Release vs. Debug Missing-Config Strategy**:
+  - **Release / Bundle tasks (`assembleRelease`, `bundleRelease`)**: `missingGoogleServicesStrategy = MissingGoogleServicesStrategy.ERROR` — prevents silently producing a broken release build without Firebase configuration.
+  - **Debug / Test / Lint tasks**: `MissingGoogleServicesStrategy.WARN` — preserves offline/debug local development and testing of core non-Firebase pillars if a fork builds without `google-services.json`.
+- **Disabled Products**: `firebase-firestore` and `firebase-auth` remain commented out (MVP/M8.1 is strictly local-first via Room).
+
+---
+
+## Runtime Initialization & Operating Modes (`AppCheckInitializer.kt`)
+
+M8.1 separates three runtime situations cleanly via `FirebaseRuntimeRegistry` (`FirebaseRuntimeStatus`):
+
+1. **Firebase Configured & Initialized (`CONFIGURED_AND_INITIALIZED`)**:
+   - `google_app_id` and `project_id` string resources exist, default `FirebaseApp` initializes safely, and either `DebugAppCheckProviderFactory` (debug build) or `RecaptchaAppCheckProviderFactory` (release build with valid `recaptcha_site_key`) installs cleanly.
+   - Note: Local SDK initialization does **not** prove live network attestation until executed on a device/emulator against Firebase.
+2. **Firebase Unconfigured (`UNCONFIGURED`)**:
+   - `google_app_id` / `project_id` resources are absent or `FirebaseApp.initializeApp(context)` returns `null`.
+   - `configureAppCheck()` exits without crashing or dereferencing `FirebaseApp.getInstance()`, logs a clean warning, sets `isAiAvailable = false`, and reports `isEnabled = false` in `DefaultProviderStatusCatalog`.
+3. **Initialization Failed (`INITIALIZATION_FAILED`)**:
+   - e.g., release build missing `recaptcha_site_key` or an unexpected init exception. `isAiAvailable` stays `false`, errors are logged safely without leaking debug secrets, and `TravelAssistantScreen` renders a non-blocking unavailable disclosure banner while core **Explore, Stay, Experiences, Trip Planner, and Profile** features continue operating 100% locally/offline.

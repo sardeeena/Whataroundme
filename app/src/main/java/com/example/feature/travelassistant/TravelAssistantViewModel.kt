@@ -7,10 +7,13 @@ import com.example.core.model.Accommodation
 import com.example.core.model.Experience
 import com.example.core.model.Place
 import com.example.core.model.Trip
+import com.example.core.security.FirebaseRuntimeRegistry
+import com.example.core.security.FirebaseRuntimeStatus
 import com.example.data.repository.AiTravelAssistantRepository
 import com.example.data.repository.AssistantStreamEvent
 import com.example.data.repository.PendingAssistantAction
 import com.example.data.repository.TripRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,6 +55,8 @@ class TravelAssistantViewModel(
     private val _uiState = MutableStateFlow(TravelAssistantUiState())
     val uiState: StateFlow<TravelAssistantUiState> = _uiState.asStateFlow()
 
+    val firebaseStatus: StateFlow<FirebaseRuntimeStatus> = FirebaseRuntimeRegistry.status
+
     val trips: StateFlow<List<Trip>> = tripRepository.allTrips
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -83,52 +88,65 @@ class TravelAssistantViewModel(
         }
 
         activePromptJob = viewModelScope.launch {
-            val activeTrip = _uiState.value.selectedTripId?.let { tripRepository.getTripByIdSync(it) }
-                ?: trips.value.firstOrNull()
-            val location = locationTracker.getCurrentLocation()
+            try {
+                val activeTrip = _uiState.value.selectedTripId?.let { tripRepository.getTripByIdSync(it) }
+                    ?: trips.value.firstOrNull()
+                val location = locationTracker.getCurrentLocation()
 
-            aiRepository.processPrompt(
-                userMessage = prompt,
-                activeTrip = activeTrip,
-                currentLocation = location,
-                preferredCurrency = currency
-            ).collect { event ->
-                when (event) {
-                    is AssistantStreamEvent.ToolStatus -> {
-                        _uiState.update { it.copy(toolStatus = event.label) }
-                    }
-                    is AssistantStreamEvent.StreamingDelta -> {
-                        _uiState.update { it.copy(streamingText = event.fullText, toolStatus = null) }
-                    }
-                    is AssistantStreamEvent.Completed -> {
-                        val replyMsg = AssistantChatMessage(
-                            isUser = false,
-                            text = event.finalText,
-                            executedTools = event.executedTools,
-                            places = event.places,
-                            accommodations = event.accommodations,
-                            experiences = event.experiences,
-                            pendingAction = event.pendingAction
-                        )
-                        _uiState.update {
-                            it.copy(
-                                messages = it.messages + replyMsg,
-                                isBusy = false,
-                                streamingText = null,
-                                toolStatus = null
+                aiRepository.processPrompt(
+                    userMessage = prompt,
+                    activeTrip = activeTrip,
+                    currentLocation = location,
+                    preferredCurrency = currency
+                ).collect { event ->
+                    when (event) {
+                        is AssistantStreamEvent.ToolStatus -> {
+                            _uiState.update { it.copy(toolStatus = event.label) }
+                        }
+                        is AssistantStreamEvent.StreamingDelta -> {
+                            _uiState.update { it.copy(streamingText = event.fullText, toolStatus = null) }
+                        }
+                        is AssistantStreamEvent.Completed -> {
+                            val replyMsg = AssistantChatMessage(
+                                isUser = false,
+                                text = event.finalText,
+                                executedTools = event.executedTools,
+                                places = event.places,
+                                accommodations = event.accommodations,
+                                experiences = event.experiences,
+                                pendingAction = event.pendingAction
                             )
+                            _uiState.update {
+                                it.copy(
+                                    messages = it.messages + replyMsg,
+                                    isBusy = false,
+                                    streamingText = null,
+                                    toolStatus = null
+                                )
+                            }
+                        }
+                        is AssistantStreamEvent.Failed -> {
+                            _uiState.update {
+                                it.copy(
+                                    isBusy = false,
+                                    streamingText = null,
+                                    toolStatus = null,
+                                    errorMessage = event.message
+                                )
+                            }
                         }
                     }
-                    is AssistantStreamEvent.Failed -> {
-                        _uiState.update {
-                            it.copy(
-                                isBusy = false,
-                                streamingText = null,
-                                toolStatus = null,
-                                errorMessage = event.message
-                            )
-                        }
-                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        streamingText = null,
+                        toolStatus = null,
+                        errorMessage = e.localizedMessage ?: "AI Travel Assistant is temporarily unavailable."
+                    )
                 }
             }
         }

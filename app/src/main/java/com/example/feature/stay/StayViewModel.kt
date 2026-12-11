@@ -195,6 +195,8 @@ class StayViewModel(
                 notes = "Recorded manually by user after external partner booking."
             ).onSuccess {
                 _uiState.update { it.copy(bookingSavedMessage = "External booking saved as user-reported (unverified).") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(bookingSavedMessage = err.localizedMessage ?: "Could not save external booking.") }
             }
         }
     }

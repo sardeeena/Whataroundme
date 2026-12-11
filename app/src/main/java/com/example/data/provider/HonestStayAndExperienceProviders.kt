@@ -24,6 +24,10 @@ import com.example.core.providers.BookingProvider
 import com.example.core.providers.BookingQuote
 import com.example.core.providers.ExperienceProvider
 import com.example.core.providers.ProviderStatusCatalog
+import com.example.core.security.AppCheckProviderMode
+import com.example.core.security.FirebaseAvailabilityState
+import com.example.core.security.FirebaseRuntimeRegistry
+import com.example.core.security.FirebaseRuntimeStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
@@ -297,48 +301,65 @@ class UnconfiguredPartnerBookingAdapter(
         Result.failure(UnsupportedOperationException("$displayName modification API is unavailable."))
 }
 
-class DefaultProviderStatusCatalog : ProviderStatusCatalog {
-    override fun getAllConfigurations(): List<ProviderConfiguration> = listOf(
-        ProviderConfiguration(
-            providerId = "openfreemap",
-            displayName = "MapLibre Native + OpenFreeMap Vector Tiles",
-            category = "Maps",
-            isEnabled = true,
-            isConfigured = true,
-            requiresCommercialCredentials = false,
-            attributionRequired = "© OpenFreeMap · © OpenMapTiles · Data © OpenStreetMap contributors",
-            statusNote = "Active (no SLA on free public endpoints; self-host or MapTiler recommended for commercial scale)"
-        ),
-        ProviderConfiguration(
-            providerId = "osm_discovery",
-            displayName = "OpenStreetMap (Photon + Overpass + Nominatim)",
-            category = "Place Search",
-            isEnabled = true,
-            isConfigured = true,
-            requiresCommercialCredentials = false,
-            attributionRequired = "© OpenStreetMap contributors (ODbL)",
-            statusNote = "Active with rate-limit throttling and debounced queries"
-        ),
-        ProviderConfiguration(
-            providerId = "osrm_public",
-            displayName = "OSRM OpenStreetMap Routing",
-            category = "Routing",
-            isEnabled = true,
-            isConfigured = true,
-            requiresCommercialCredentials = false,
-            attributionRequired = "© OpenStreetMap contributors",
-            statusNote = "Active for itinerary road routing with Haversine offline fallback"
-        ),
-        ProviderConfiguration(
-            providerId = "firebase_ai_logic",
-            displayName = "Firebase AI Logic (Gemini 4 Hydrogen & 3.5 Flash-Lite)",
-            category = "AI Travel Assistant",
-            isEnabled = true,
-            isConfigured = true,
-            requiresCommercialCredentials = false,
-            attributionRequired = "Grounded in app search tools & saved Room data",
-            statusNote = "Active via Firebase App Check (no API key in APK)"
-        ),
+class DefaultProviderStatusCatalog(
+    private val firebaseStatusProvider: () -> FirebaseRuntimeStatus = { FirebaseRuntimeRegistry.status.value }
+) : ProviderStatusCatalog {
+    override fun getAllConfigurations(): List<ProviderConfiguration> {
+        val fbStatus = firebaseStatusProvider()
+        val firebaseStatusNote = when (fbStatus.state) {
+            FirebaseAvailabilityState.CONFIGURED_AND_INITIALIZED -> {
+                if (fbStatus.appCheckMode == AppCheckProviderMode.DEBUG_FACTORY) {
+                    "SDK & Debug App Check initialized locally (live AI requires registered Firebase debug token)"
+                } else {
+                    "SDK & Release reCAPTCHA App Check initialized locally (no API key in APK)"
+                }
+            }
+            FirebaseAvailabilityState.UNCONFIGURED ->
+                "Firebase Android configuration missing; offline & core discovery/planner active"
+            FirebaseAvailabilityState.INITIALIZATION_FAILED ->
+                "Firebase initialization failed (${fbStatus.diagnosticSummary})"
+        }
+        return listOf(
+            ProviderConfiguration(
+                providerId = "openfreemap",
+                displayName = "MapLibre Native + OpenFreeMap Vector Tiles",
+                category = "Maps",
+                isEnabled = true,
+                isConfigured = true,
+                requiresCommercialCredentials = false,
+                attributionRequired = "© OpenFreeMap · © OpenMapTiles · Data © OpenStreetMap contributors",
+                statusNote = "Active (no SLA on free public endpoints; self-host or MapTiler recommended for commercial scale)"
+            ),
+            ProviderConfiguration(
+                providerId = "osm_discovery",
+                displayName = "OpenStreetMap (Photon + Overpass + Nominatim)",
+                category = "Place Search",
+                isEnabled = true,
+                isConfigured = true,
+                requiresCommercialCredentials = false,
+                attributionRequired = "© OpenStreetMap contributors (ODbL)",
+                statusNote = "Active with rate-limit throttling and debounced queries"
+            ),
+            ProviderConfiguration(
+                providerId = "osrm_public",
+                displayName = "OSRM OpenStreetMap Routing",
+                category = "Routing",
+                isEnabled = true,
+                isConfigured = true,
+                requiresCommercialCredentials = false,
+                attributionRequired = "© OpenStreetMap contributors",
+                statusNote = "Active for itinerary road routing with Haversine offline fallback"
+            ),
+            ProviderConfiguration(
+                providerId = "firebase_ai_logic",
+                displayName = "Firebase AI Logic (Gemini 4 Hydrogen & 3.5 Flash-Lite)",
+                category = "AI Travel Assistant",
+                isEnabled = fbStatus.isAiAvailable,
+                isConfigured = fbStatus.isConfigResourcePresent && fbStatus.isAiAvailable,
+                requiresCommercialCredentials = false,
+                attributionRequired = "Grounded in app search tools & saved Room data",
+                statusNote = firebaseStatusNote
+            ),
         ProviderConfiguration(
             providerId = "booking_expedia",
             displayName = "Booking.com Affiliate / Expedia Rapid",
@@ -360,4 +381,5 @@ class DefaultProviderStatusCatalog : ProviderStatusCatalog {
             statusNote = "Not provisioned: requires affiliate API approval; local operator contact & external links enabled"
         )
     )
+    }
 }

@@ -13,6 +13,8 @@ import com.example.core.model.ItineraryItemType
 import com.example.core.model.Place
 import com.example.core.model.Trip
 import com.example.core.providers.RoutingProvider
+import com.example.core.security.FirebaseRuntimeRegistry
+import com.example.core.security.FirebaseRuntimeStatus
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -114,7 +116,8 @@ class AiTravelAssistantRepository(
     private val stayRepository: StayRepository,
     private val experienceRepository: ExperienceRepository,
     private val routingProvider: RoutingProvider,
-    private val tripRepository: TripRepository
+    private val tripRepository: TripRepository,
+    private val firebaseStatusProvider: () -> FirebaseRuntimeStatus = { FirebaseRuntimeRegistry.status.value }
 ) {
     companion object {
         private const val TAG = "AiTravelAssistant"
@@ -229,6 +232,17 @@ class AiTravelAssistantRepository(
         var foundExperiences = emptyList<Experience>()
 
         try {
+            val firebaseStatus = firebaseStatusProvider()
+            if (!firebaseStatus.isAiAvailable) {
+                Log.w(TAG, "Cloud AI requested while Firebase state is ${firebaseStatus.state}")
+                emit(
+                    AssistantStreamEvent.Failed(
+                        "${firebaseStatus.diagnosticSummary} Standard Explore, Stay, Experiences, and Trip Planner remain available offline."
+                    )
+                )
+                return@flow
+            }
+
             emit(AssistantStreamEvent.ToolStatus("Analyzing travel intent…"))
 
             val tripContextSummary = buildActiveTripContextJson(activeTrip)
@@ -605,8 +619,8 @@ class AiTravelAssistantRepository(
                     summaryDetail = "$days days (${start} → ${end}) · Budget: $budget $currency · ${proposedEntries.size} real stops",
                     tripName = tripName,
                     destinations = listOf(destinationQuery),
-                    startDateIso = start.toString(),
-                    endDateIso = end.toString(),
+                    startDateIso = start,
+                    endDateIso = end,
                     budget = budget,
                     currency = currency,
                     adults = 2,

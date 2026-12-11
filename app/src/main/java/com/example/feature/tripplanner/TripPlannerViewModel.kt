@@ -31,7 +31,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import com.example.core.common.DateUtils
 import kotlinx.coroutines.launch
 
@@ -83,6 +85,13 @@ class TripPlannerViewModel(
 
     private val _isCalculatingRoute = MutableStateFlow(false)
     val isCalculatingRoute: StateFlow<Boolean> = _isCalculatingRoute.asStateFlow()
+
+    private val _operationError = MutableStateFlow<String?>(null)
+    val operationError: StateFlow<String?> = _operationError.asStateFlow()
+
+    fun clearOperationError() {
+        _operationError.value = null
+    }
 
     fun observeTripBundle(tripId: String): Flow<TripDetailBundle> {
         val coreFlow = combine(
@@ -154,7 +163,15 @@ class TripPlannerViewModel(
     }
 
     fun duplicateTrip(tripId: String) {
-        viewModelScope.launch { tripRepository.duplicateTrip(tripId) }
+        viewModelScope.launch {
+            try {
+                tripRepository.duplicateTrip(tripId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _operationError.update { e.localizedMessage ?: "Failed to duplicate trip safely." }
+            }
+        }
     }
 
     fun archiveTrip(trip: Trip, archived: Boolean) {

@@ -110,73 +110,18 @@ class TripRepository(private val tripDao: TripDao) {
 
     /**
      * Atomically duplicates a trip and its editable planning graph (metadata, destinations,
-     * days, itinerary items, travel notes, and expenses) with fresh IDs and remapped foreign keys.
+     * days, itinerary items, travel notes, and expenses) with fresh IDs and remapped foreign keys
+     * inside a single Room @Transaction. Throws IllegalStateException and rolls back if any
+     * expected day foreign key cannot be mapped rather than silently dropping itinerary items.
      * Bookings are intentionally NOT duplicated so external or confirmed reservations are never doubled.
      */
     suspend fun duplicateTrip(sourceTripId: String): Trip? {
-        val original = tripDao.getTripById(sourceTripId)?.toDomain() ?: return null
-        val origDestinations = tripDao.getDestinationsSync(sourceTripId).map { it.toDomain() }
-        val origDays = tripDao.getDaysSync(sourceTripId).map { it.toDomain() }
-        val origItems = tripDao.getItineraryItemsSync(sourceTripId).map { it.toDomain() }
-        val origNotes = tripDao.getNotesSync(sourceTripId).map { it.toDomain() }
-        val origExpenses = tripDao.getExpensesSync(sourceTripId).map { it.toDomain() }
-
-        val now = System.currentTimeMillis()
-        val newTripId = UUID.randomUUID().toString()
-        val copyTrip = original.copy(
-            id = newTripId,
-            name = "${original.name} (Copy)",
-            isArchived = false,
-            createdAtEpochMs = now,
-            updatedAtEpochMs = now
-        )
-
-        val newDestinations = origDestinations.mapIndexed { index, dest ->
-            dest.copy(
-                id = UUID.randomUUID().toString(),
-                tripId = newTripId,
-                sortOrder = dest.sortOrder.takeIf { it >= 0 } ?: index
-            )
-        }
-
-        val dayIdMap = mutableMapOf<String, String>()
-        val newDays = origDays.map { d ->
-            val newDayId = UUID.randomUUID().toString()
-            dayIdMap[d.id] = newDayId
-            d.copy(id = newDayId, tripId = newTripId)
-        }
-
-        val copiedItems = origItems.mapNotNull { item ->
-            val mappedDayId = dayIdMap[item.dayId] ?: return@mapNotNull null
-            item.copy(id = UUID.randomUUID().toString(), tripId = newTripId, dayId = mappedDayId)
-        }
-
-        val copiedNotes = origNotes.map { note ->
-            note.copy(
-                id = UUID.randomUUID().toString(),
-                tripId = newTripId,
-                updatedAtEpochMs = now
-            )
-        }
-
-        val copiedExpenses = origExpenses.map { expense ->
-            expense.copy(
-                id = UUID.randomUUID().toString(),
-                tripId = newTripId,
-                linkedBookingId = null, // Never link copied budget items to the original trip's bookings
-                createdAtEpochMs = now
-            )
-        }
-
-        tripDao.duplicateTripGraph(
-            trip = copyTrip.toEntity(),
-            destinations = newDestinations.map { it.toEntity() },
-            days = newDays.map { it.toEntity() },
-            items = copiedItems.map { it.toEntity() },
-            notes = copiedNotes.map { it.toEntity() },
-            expenses = copiedExpenses.map { it.toEntity() }
-        )
-        return copyTrip
+        return tripDao.duplicateTripAtomically(
+            sourceTripId = sourceTripId,
+            newTripId = UUID.randomUUID().toString(),
+            nowEpochMs = System.currentTimeMillis(),
+            copySuffix = " (Copy)"
+        )?.toDomain()
     }
 
     suspend fun addItineraryItem(
@@ -358,8 +303,8 @@ class BookingRepository(private val bookingDao: BookingDao) {
         if (trimmedTitle.isBlank()) {
             return Result.failure(IllegalArgumentException("Booking title must not be blank"))
         }
-        if (amount != null && (amount.isNaN() || amount < 0.0)) {
-            return Result.failure(IllegalArgumentException("Booking amount cannot be negative"))
+        if (amount != null && (!amount.isFinite() || amount < 0.0)) {
+            return Result.failure(IllegalArgumentException("Booking amount must be a finite non-negative number"))
         }
         val normalizedKey = idempotencyKey.trim().ifBlank { UUID.randomUUID().toString() }
         val existing = bookingDao.findByIdempotencyKey(normalizedKey)

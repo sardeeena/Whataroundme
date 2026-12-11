@@ -35,12 +35,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,9 +75,18 @@ fun TripsScreen(
     modifier: Modifier = Modifier
 ) {
     val categorized by viewModel.categorizedTrips.collectAsStateWithLifecycle()
+    val operationError by viewModel.operationError.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var tripPendingDelete by remember { mutableStateOf<Trip?>(null) }
+
+    LaunchedEffect(operationError) {
+        operationError?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.clearOperationError()
+        }
+    }
 
     val displayedTrips = when (selectedTab) {
         0 -> categorized.upcoming
@@ -84,6 +96,7 @@ fun TripsScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -2,10 +2,10 @@
 
 ## Overview
 
-`WhatAroundMeDatabase` uses **Room `2.7.0`** (`version = 1`, `exportSchema = true`, exported JSON schema at `app/schemas/com.example.core.database.WhatAroundMeDatabase/1.json`) backed by SQLite file `what_around_me.db`.
+`WhatAroundMeDatabase` uses **Room `2.7.0`** (**Schema Version `1`**, `exportSchema = true`, exported JSON schema at `app/schemas/com.example.core.database.WhatAroundMeDatabase/1.json`, `identityHash = "81d48ee921192940d2e242dacde00fbf"`) backed by SQLite file `what_around_me.db`.
 
-- **Zero Destructive Migrations**: `WhatAroundMeDatabase.getInstance()` intentionally omits `fallbackToDestructiveMigration()` so user-authored trips, itineraries, expenses, notes, bookings, and favorites are never silently wiped.
-- **No Unnecessary Schema Churn in M8**: Schema version remains `1` (`12` entities, `1.json` unchanged). No fake migration was introduced.
+- **Zero Destructive Migrations**: `WhatAroundMeDatabase.getInstance()` intentionally omits `fallbackToDestructiveMigration()` so existing user trips, destinations, days, items, expenses, notes, bookings, and favorites are never deleted.
+- **Schema Stability in M8 & M8.1**: Schema remains strictly version `1` (`12` entities, `1.json` unchanged). No unnecessary version bumps or fake migrations were introduced.
 
 ---
 
@@ -16,45 +16,38 @@
 | `trips` | `TripEntity` | PK `id` | Core trip metadata, dates, budget, currency, travelers, archive flag |
 | `trip_destinations` | `TripDestinationEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Ordered via `sortOrder` |
 | `trip_days` | `TripDayEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Chronological `dayNumber` + `dateIso` |
-| `itinerary_items` | `ItineraryItemEntity` | FK `dayId -> trip_days.id` (`CASCADE`), Index(`dayId`) | Ordered via `sortOrder`, `DataOrigin` provenance |
+| `itinerary_items` | `ItineraryItemEntity` | FK `tripId -> trips.id` (`CASCADE`), FK `dayId -> trip_days.id` (`CASCADE`), Index(`tripId`, `dayId`) | Ordered via `sortOrder`, `DataOrigin` provenance |
 | `trip_expenses` | `TripExpenseEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Separates `ESTIMATED`, `CONFIRMED`, `ACTUAL`; optional `linkedBookingId` |
-| `bookings` | `BookingEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`), **Unique Index(`idempotencyKey`)** | Tracks `BookingKind` and `BookingStatus` |
+| `bookings` | `BookingEntity` | FK `tripId -> trips.id` (`SET_NULL`), Index(`tripId`), **Unique Index(`idempotencyKey`)** | Tracks `BookingKind` and `BookingStatus` |
 | `travel_notes` | `TravelNoteEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Offline-accessible per-trip notes |
-| `travel_companions` | `TravelCompanionEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Defined in schema v1; companion DAO/UI CRUD is `NOT STARTED` in MVP/M8 |
-| `favorites` | `FavoriteEntity` | PK `id` (`targetType:targetId`) | Bookmarked places, stays, experiences |
-| `search_history` | `SearchHistoryEntity` | PK `query` | Recent search strings, user-clearable |
-| `recent_views` | `RecentViewEntity` | PK `targetId` | Recently inspected discovery targets |
+| `travel_companions` | `TravelCompanionEntity` | FK `tripId -> trips.id` (`CASCADE`), Index(`tripId`) | Defined in schema v1; companion DAO/UI CRUD is `NOT STARTED` in MVP/M8.1 |
+| `favorites` | `FavoriteEntity` | PK `id`, Unique Index(`targetId`, `targetType`) | Bookmarked places, stays, experiences |
+| `search_history` | `SearchHistoryEntity` | PK `id` | Recent search strings, user-clearable |
+| `recent_views` | `RecentViewEntity` | PK `id`, Unique Index(`targetId`, `targetType`) | Recently inspected discovery targets |
 | `cached_places` | `CachedPlaceEntity` | PK `id` | Offline fallback cache with `cachedAtEpochMs` (7-day TTL pruning) |
 
 ---
 
-## Transaction Boundaries & Atomic Operations
+## Transaction Boundaries & Atomic Trip Duplication (M8.1 Hardened)
 
-1. **Trip Creation (`TripDao.createTripGraph`)**: `@Transaction` inserts `TripEntity`, `TripDestinationEntity` list, and `TripDayEntity` list atomically.
-2. **Itinerary Reordering (`TripDao.replaceDayItemOrdering`)**: `@Transaction` updates items across source/target days consistently.
-3. **Trip Duplication (`TripDao.duplicateTripGraph` + `TripRepository.duplicateTrip`)**:
-   - Reads source `TripEntity`, `TripDestinationEntity` list, `TripDayEntity` list, all `ItineraryItemEntity` rows per day, `TravelNoteEntity` list, and `TripExpenseEntity` list synchronously.
-   - Generates fresh UUIDs for the duplicated trip, every destination, every day, every item (remapping `dayId` to the new day ID while keeping `sortOrder`), every note, and every expense (clearing `linkedBookingId = null` and appending ` (Copy)` / ` (نسخة)` to the trip name).
-   - **Never copies bookings**: Confirmed or external user-reported bookings belong strictly to the original trip and are never cloned into the duplicate.
-   - Commits the entire copied graph inside `@Transaction suspend fun duplicateTripGraph(...)`; any child insert failure rolls back the entire transaction cleanly.
-
----
-
-## Booking Integrity & Concurrency Hardening
-
-1. **Input Validation (`BookingRepository.recordExternalBooking`)**:
-   - Sanitizes and rejects blank titles or negative amounts (`IllegalArgumentException`).
-   - Enforces `kind = BookingKind.EXTERNAL_USER_REPORTED` and `providerBookingId = null` so user-reported bookings can never impersonate integrated provider confirmations.
-2. **Concurrency-Safe Idempotency**:
-   - Fast-path checks `bookingDao.findByIdempotencyKey(normalizedKey)`.
-   - Wraps `bookingDao.insertBooking(entity)` in `try { ... } catch (e: SQLiteConstraintException)` and re-queries `findByIdempotencyKey(normalizedKey)` so concurrent duplicate taps/submissions return the existing record instead of crashing or creating duplicates.
-3. **Provider Verification Guard (`BookingRepository.markProviderVerified`)**:
-   - Rejects (`IllegalStateException`) any attempt to promote `BookingKind.EXTERNAL_USER_REPORTED` to provider-verified status or attach a `providerBookingId`.
-4. **Terminal Status Enforcement (`BookingStatus.canTransitionTo`)**:
-   - `CANCELLED` and `COMPLETED` cannot transition back to active states.
+1. **Trip Creation (`TripDao.createTripGraph`)**: `@Transaction` inserts trip, destinations, and days atomically.
+2. **Itinerary Reordering (`TripDao.replaceDayItemOrdering`)**: `@Transaction` updates item sort orders atomically.
+3. **Atomic Trip Duplication (`TripDao.duplicateTripAtomically` + `TripRepository.duplicateTrip`)**:
+   - Executes **both source graph reads and copied graph inserts inside one `@Transaction`**.
+   - Preserves trip metadata (` (Copy)` suffix, `isArchived = false`), `TripDestinationEntity` rows (`sortOrder`), `TripDayEntity` rows (`dayNumber`, `dateIso`, `title`), `ItineraryItemEntity` rows, `TravelNoteEntity` rows, and `TripExpenseEntity` rows (`linkedBookingId = null`).
+   - Generates fresh UUIDs for every copied row and remaps `tripId` / `dayId` foreign keys.
+   - **Fail-Closed FK Mapping (M8.1 Fix)**: Replaced `mapNotNull` with strict `map` validation. If any itinerary item references a `dayId` missing from the source trip's `dayIdMap` (for example, cross-trip corrupted state), `duplicateTripAtomically` throws `IllegalStateException`, **rolls back the entire transaction cleanly**, leaves the original trip untouched, and never silently drops itinerary items. `TripPlannerViewModel` catches failures into `operationError` and surfaces a snackbar in `TripsScreen`.
+   - **Zero Booking Duplication**: External or confirmed reservations are never cloned into copied trips.
 
 ---
 
-## Storage Separation & Backup Nuance
+## Booking Amount Validation, Provenance & Concurrency
 
-User trips, favorites, notes, expenses, and bookings live alongside `cached_places`, `search_history`, and `recent_views` inside `what_around_me.db`. Because Android Auto Backup covers `database` (`what_around_me.db` + `-wal`/`-shm`) as a single SQLite domain, M8 keeps schema v1 unchanged, enforces 7-day TTL pruning on `cached_places`, and preserves all user data reliably. Separating `cached_places` into an excluded `places_cache.db` remains a clean post-M8 enhancement.
+1. **Finite Non-Negative Validation (`BookingRepository.recordExternalBooking`, M8.1 Hardened)**:
+   - Rejects blank titles (`IllegalArgumentException`).
+   - Rejects `Double.NaN`, `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, and any negative value (`amount != null && (!amount.isFinite() || amount < 0.0)`).
+   - Preserves `0.0`, positive finite monetary amounts, and `null`.
+   - Enforces `kind = BookingKind.EXTERNAL_USER_REPORTED` and `providerBookingId = null`.
+2. **Provenance Labels**: `BookingRecordCard`, `StayViewModel`, and `ExperiencesViewModel` display **User-reported · Unverified by provider** (`مُبلّغ عنه من المستخدم · غير موثق من المزود`).
+3. **Concurrency-Safe Idempotency**: `findByIdempotencyKey` pre-check + `SQLiteConstraintException` catch recovery guarantee concurrent identical submissions converge to a single row.
+4. **Provider Verification Guard (`BookingRepository.markProviderVerified`)**: Rejects `BookingKind.EXTERNAL_USER_REPORTED` (`IllegalStateException`).

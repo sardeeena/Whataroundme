@@ -1,25 +1,37 @@
 # Owner Device & External Verification Checklist
 
-The Google AI Studio container environment does not provide a physical Android device, ADB shell, Play Integrity attestation, or live network/partner credentials. Perform these checks after exporting/building on a physical Android device or local emulator:
+## AI Studio Container vs. Owner Device Verification Boundary
 
-1. **Firebase App Check & Live AI Travel Assistant**
-   - Install debug APK on an Android device/emulator.
-   - Check Logcat (`AppCheckInit`) for debug secret registration or register your device's Firebase App Check debug token in Firebase Console (`gen-lang-client-0012315062`).
-   - Send both English and Arabic prompts in **Assistant** (e.g., *"Plan a 2-day trip to Luxor"*), verify streaming output, `[OpenStreetMap Data]` grounding, and tap **Confirm Action** to persist the proposed trip into Room.
-   - Verify release build reCAPTCHA App Check initialization (`RecaptchaAppCheckProviderFactory`) on a Play-enabled device.
+- **Verified in AI Studio Container (JVM / Robolectric / Gradle)**:
+  - Gradle build (`compile_applet`, `:app:assembleDebug`, `:app:processReleaseGoogleServices`).
+  - Android Lint (`:app:lintDebug` — 0 errors).
+  - `37` automated unit, Room DB, network resilience, Firebase unavailable/App Check fail-closed, and Robolectric Compose UI CUJ tests (`:app:testDebugUnitTest`).
+- **Requires Owner Physical Device / Local Emulator & GitHub Repo**:
+  - The AI Studio container has no ADB device, live GPU MapLibre OpenGL surface, hardware GPS receiver, live Firebase App Check token exchange against project `gen-lang-client-0012315062`, or GitHub Actions execution.
 
-2. **MapLibre Native OpenGL & Live Location**
-   - Open **Explore**, grant foreground location permission, verify live map tile rendering (`OpenFreeMap` light/dark), marker clustering, POI selection ring, and polyline route rendering.
-   - Deny location permission and confirm manual Egyptian destination hubs, search, Stay, Experiences, and Trip Planner remain fully usable.
+---
 
-3. **Live Public Geographic APIs**
-   - Test live searches in **Explore**, **Stay**, and **Experiences** against Photon, Nominatim, Overpass, and OSRM driving route geometry, then enable Airplane Mode to confirm Room cached places and Haversine route fallback display cleanly.
+## Physical Android Device Verification Steps (1–14)
 
-4. **Backup & Restore Sanity (`allowBackup="true"`)**
-   - Create a trip and record a user-reported external booking (`TripDetailScreen`), run `adb shell bmgr backupnow com.aistudio.whataroundme.kmtwqa` (or device backup/restore test), and verify trips/DataStore restore without leaking App Check debug SharedPreferences.
+1. **Fresh Installation**: Uninstall any prior debug build, install the freshly built APK for `com.aistudio.whataroundme.kmtwqa`, and confirm clean launch onto Explore without crash.
+2. **Existing Local Data Preservation**: Upgrade-install over an existing version containing saved trips/notes/bookings and verify `what_around_me.db` (Room schema v1) retains all rows with zero loss.
+3. **English and Arabic Navigation**: Switch language between English and `العربية` in **Profile** and navigate all five pillars (**Explore**, **Stay**, **Experiences**, **Trips**, **Profile**) + **Travel Assistant**.
+4. **RTL Layout**: In Arabic mode, verify full `LayoutDirection.Rtl` mirroring of navigation, search inputs, trip cards, and itinerary timeline controls.
+5. **Offline Explore Behavior**: Enable Airplane Mode, search in **Explore**, confirm offline `cached_places` fallback renders without crashes, and confirm trips/itineraries remain editable.
+6. **MapLibre Native Rendering**: On OpenGL ES device/emulator, verify `WhatAroundMeMapView` vector tiles (`OpenFreeMap` light/dark), GeoJSON clustering, selected marker rings, and itinerary route polylines render smoothly.
+7. **Location Permission & Foreground GPS**: Grant foreground location permission and confirm current coordinates center Explore; revoke/deny permission and verify manual destination hubs, Stay, Experiences, and Trips remain 100% usable.
+8. **Trip Creation and Duplication**: Create a multi-destination trip, tap **Duplicate** on the trip card, and verify the `(Copy)` trip preserves destinations, order, days, itinerary items, notes, and expenses while leaving original data untouched and **not** copying bookings.
+9. **Destinations, Days, Itinerary, Notes & Expenses**: Open both original and duplicated trips in `TripDetailScreen`, verify all destinations, chronological days, reordered items, notes, and budget summaries (`linkedBookingId` cleared on copied expenses).
+10. **External Booking Recording & Unverified Labels**: Record an external stay/experience booking (including `0`, positive amount, and invalid text checks) and confirm `"User-reported · Unverified by provider"` (`مُبلّغ عنه من المستخدم · غير موثق من المزود`) displays on `BookingRecordCard`.
+11. **Gemini AI Request**: Launch **Assistant** (ensure debug token is registered in Firebase Console for `gen-lang-client-0012315062` or pass `FIREBASE_APPCHECK_DEBUG_TOKEN` intent extra), run English & Arabic prompts (e.g., *"Plan a 2-day trip to Luxor"*), verify streaming + `[OpenStreetMap Data]` grounding, and tap **Confirm Action**.
+12. **App Check Release Behavior**: Build a signed release APK/AAB (`assembleRelease` with `recaptcha_site_key`), install on a Play-enabled device, check Logcat (`AppCheckInit`) for `RecaptchaAppCheckProviderFactory installed`, and confirm release does not accept debug token extras.
+13. **Network Disconnection & Recovery**: Disconnect mid-search or mid-AI prompt, verify recoverable timeout/error banners appear cleanly without crashes, reconnect, and verify subsequent queries recover cleanly.
+14. **Backup & Restore**: With saved trips and DataStore preferences, run `adb shell bmgr backupnow com.aistudio.whataroundme.kmtwqa` (or Android backup/restore), reinstall, and verify trips + preferences restore while App Check debug `sharedpref` and caches remain excluded.
 
-5. **RTL, Accessibility & Theme Parity**
-   - Switch language to Arabic (`العربية`) in **Profile**, confirm full RTL layout mirroring across all 5 tabs, and test Dark/Light/System theme switching.
+---
 
-6. **GitHub Push & CI Run**
-   - Export/download project from AI Studio, review diff locally, commit and push to GitHub, and verify `.github/workflows/android-ci.yml` turns green on GitHub Actions.
+## Manual GitHub Push & CI Check
+
+1. Export/download the project from AI Studio (verifying `app/google-services.json`, `app/src/main/res/values/firebase_applet_config.xml`, and `.github/workflows/android-ci.yml` are present).
+2. Review diffs locally, commit, and push manually to `https://github.com/sardeeena/Whataroundme`.
+3. Confirm the **Android CI** workflow in GitHub Actions completes `testDebugUnitTest`, `lintDebug`, and `assembleDebug` cleanly.

@@ -69,6 +69,7 @@ fun TravelAssistantScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val trips by viewModel.trips.collectAsStateWithLifecycle()
+    val firebaseStatus by viewModel.firebaseStatus.collectAsStateWithLifecycle()
 
     LaunchedEffect(initialTripId) {
         if (initialTripId != null) {
@@ -143,6 +144,20 @@ fun TravelAssistantScreen(
                 icon = Icons.Rounded.AutoAwesome,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
             )
+
+            if (!firebaseStatus.isAiAvailable) {
+                HonestDisclosureBanner(
+                    text = if (language == AppLanguage.ARABIC) {
+                        "الذكاء الاصطناعي السحابي غير مهيأ حالياً؛ تظل ميزات الاستكشاف والإقامة والتجارب ومخطط الرحلات متاحة بالكامل دون إنترنت."
+                    } else {
+                        firebaseStatus.diagnosticSummary
+                    },
+                    accentColor = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .testTag("assistant_firebase_unavailable_banner")
+                )
+            }
 
             LazyColumn(
                 modifier = Modifier

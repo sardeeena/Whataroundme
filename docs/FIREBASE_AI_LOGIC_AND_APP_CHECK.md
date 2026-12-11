@@ -7,34 +7,35 @@
 | Primary Model | `gemini-4-hydrogen` | `ThinkingLevel.LOW` | `25,000 ms` |
 | Failover Model | `gemini-3.5-flash-lite` | `ThinkingLevel.MINIMAL` | `35,000 ms` |
 
-1. **Tool-Dispatch Planning Stage (`plannerSchema`)**:
+1. **Runtime Availability Preflight (M8.1)**:
+   - Before instantiating `Firebase.ai` models, `AiTravelAssistantRepository.processPrompt()` inspects `FirebaseRuntimeRegistry.status.value` (`firebaseStatusProvider`).
+   - If `!status.isAiAvailable` (`UNCONFIGURED` or `INITIALIZATION_FAILED`), it emits `AssistantStreamEvent.Failed` cleanly with diagnostic context confirming core offline discovery & trip planning remain available—never crashing on an uninitialized `FirebaseApp` or fabricating responses.
+2. **Tool-Dispatch Planning Stage (`plannerSchema`)**:
    - Sends user prompt + active trip summary + preferred currency to Gemini with `responseMimeType = "application/json"` matching `plannerSchema`.
-   - M8 `parsePlannerJson(raw)` strips optional markdown code fences (` ```json ... ``` `) and guards `JSONException`, emitting `AssistantStreamEvent.Failed` cleanly instead of crashing if the planner produces invalid JSON.
-2. **Real Tool Execution Stage**:
-   - Executes real local/provider tools based on the plan: `PlaceRepository.searchPlaces()`, `StayRepository.searchAccommodations()`, `ExperienceRepository.searchExperiences()`, `RoutingProvider.calculateRoute()`, and `TripRepository` trip/budget inspection.
-3. **Grounded Streaming Synthesis Stage**:
-   - Streams final bilingual English/Arabic response grounded strictly in discovered `TOOL_RESULTS` JSON (`[OpenStreetMap Data]`, `[Estimated]`, `[AI Suggestion]`, `[Partner Link Required]`).
-   - Transient failures (`429`, `503`, `504`, `QuotaExceededException`, `RequestTimeoutException`, `ServerException`) automatically fail over to `gemini-3.5-flash-lite`.
-   - `CancellationException` is always rethrown to respect coroutine structured concurrency.
-   - Trip/itinerary write proposals (`PendingAssistantAction`) require explicit user tap on **Confirm Action** (`executeConfirmedAction`).
+   - `parsePlannerJson(raw)` strips optional markdown code fences (` ```json ... ``` `) and guards `JSONException`, emitting `AssistantStreamEvent.Failed` cleanly if invalid.
+3. **Real Tool Execution Stage**:
+   - Executes real discovery/planning repositories: `PlaceRepository`, `StayRepository`, `ExperienceRepository`, `RoutingProvider`, and `TripRepository`.
+4. **Grounded Streaming Synthesis Stage**:
+   - Streams bilingual English/Arabic responses grounded strictly in `TOOL_RESULTS` JSON.
+   - Fails over to `gemini-3.5-flash-lite` only on transient errors (`TimeoutCancellationException`, `RequestTimeoutException`, `QuotaExceededException`, `429`/`503`/`504`). Never falls back on HTTP `400`, `401`, `403`, App Check errors, or `CancellationException`.
+   - Consequential trip writes (`CREATE_TRIP`, `ADD_ITEM`, `REMOVE_ITEM`, `REORDER_ITEM`) remain gated behind explicit user confirmation (`executeConfirmedAction`).
 
 ---
 
 ## Firebase App Check Initialization (`AppCheckInitializer.kt`)
 
-`configureAppCheck(this, intent)` is invoked at the very start of `MainActivity.onCreate(savedInstanceState)` **before** `AppContainer`, Compose `setContent`, ViewModels, or any `Firebase.ai` call:
+`configureAppCheck(this, intent)` executes first in `MainActivity.onCreate(savedInstanceState)` **before** `AppContainer`, `setContent`, ViewModels, or `Firebase.ai`:
 
-1. Initializes `FirebaseApp.initializeApp(context)` if not yet initialized.
-2. **Debug Builds (`BuildConfig.DEBUG`)**:
-   - Reads `FIREBASE_APPCHECK_DEBUG_TOKEN` from launch `Intent` extras (`adb shell am start ... --es FIREBASE_APPCHECK_DEBUG_TOKEN ...` or AI Studio test harness).
-   - Writes `com.google.firebase.appcheck.debug.DEBUG_SECRET` into `com.google.firebase.appcheck.debug.store.<persistenceKey>` using **synchronous `.commit()`** (annotated `@SuppressLint("ApplySharedPref")`) so the secret is immediately readable before installing `DebugAppCheckProviderFactory.getInstance()`.
-   - Also adds `ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")` in `app/build.gradle.kts` `secrets {}` so `.env` debug tokens never leak into `BuildConfig`.
-3. **Release Builds (`!BuildConfig.DEBUG`)**:
-   - Reads `@string/recaptcha_site_key` (`app/src/main/res/values/firebase_applet_config.xml`) and installs `RecaptchaAppCheckProviderFactory.getInstance(siteKey)`.
+- **Debug Variants (`isDebugBuild == true`)**:
+  - Reads `FIREBASE_APPCHECK_DEBUG_TOKEN` from launch `Intent` extras, writes `DEBUG_SECRET` synchronously via `.commit()` (`@SuppressLint("ApplySharedPref")`) without logging the token string, and installs `DebugAppCheckProviderFactory`.
+  - No debug token is ever committed in source or packaged into `BuildConfig` (`ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")`).
+- **Release Variants (`isDebugBuild == false`)**:
+  - Ignores `FIREBASE_APPCHECK_DEBUG_TOKEN` intent extras completely and **never** installs `DebugAppCheckProviderFactory`.
+  - Resolves `recaptcha_site_key` (`app/src/main/res/values/firebase_applet_config.xml`) via `resolveOptionalStringResource()` and installs `RecaptchaAppCheckProviderFactory`. If missing/blank, logs `Log.e`, sets `FirebaseAvailabilityState.INITIALIZATION_FAILED`, and keeps `isAiAvailable = false`.
 
 ---
 
 ## Verification Boundary
 
-- **Verified in Container**: Compilation, `parsePlannerJson` fenced/malformed JSON unit tests, `executeConfirmedAction` Room persistence tests, and `lintDebug` (0 `ApplySharedPref` warnings).
-- **Requires Device / Emulator**: Live Firebase App Check token exchange and end-to-end Gemini response streaming (see `docs/OWNER_DEVICE_VERIFICATION.md`).
+- **Verified in Container (JVM/Robolectric)**: Model configuration & schema compilation, `parsePlannerJson` fenced/malformed JSON handling, `executeConfirmedAction` persistence, `UNCONFIGURED` / missing release key fail-closed state transitions, `DefaultProviderStatusCatalog` accuracy, and `TravelAssistantScreen` unavailable banner rendering.
+- **Requires Owner Device**: Live Firebase App Check token exchange and end-to-end streaming inference against Firebase Project `gen-lang-client-0012315062` (marked **PARTIAL** until completed per `docs/OWNER_DEVICE_VERIFICATION.md`).
