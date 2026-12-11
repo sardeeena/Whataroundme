@@ -57,6 +57,15 @@ enum class BookingStatus {
         FAILED -> next in setOf(DRAFT, PENDING)
         COMPLETED -> false
     }
+
+    fun label(isArabic: Boolean): String = when (this) {
+        DRAFT -> if (isArabic) "مسودة" else "Draft"
+        PENDING -> if (isArabic) "قيد الانتظار" else "Pending"
+        CONFIRMED -> if (isArabic) "مؤكد" else "Confirmed"
+        CANCELLED -> if (isArabic) "ملغى" else "Cancelled"
+        FAILED -> if (isArabic) "فشل" else "Failed"
+        COMPLETED -> if (isArabic) "مكتمل" else "Completed"
+    }
 }
 
 @Serializable
@@ -170,7 +179,20 @@ data class Booking(
     val providerRef: BookingProviderReference,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long
-)
+) {
+    val isProviderVerified: Boolean
+        get() = kind == BookingKind.INTEGRATED_PROVIDER &&
+            (status == BookingStatus.CONFIRMED || status == BookingStatus.COMPLETED)
+
+    fun provenanceLabel(isArabic: Boolean): String = when (kind) {
+        BookingKind.EXTERNAL_USER_REPORTED ->
+            if (isArabic) "مُبلّغ عنه من المستخدم · غير موثق من المزود"
+            else "User-reported · Unverified by provider"
+        BookingKind.INTEGRATED_PROVIDER ->
+            if (isArabic) "سجل مزود مدمج"
+            else "Integrated provider record"
+    }
+}
 
 @Serializable
 data class TravelNote(

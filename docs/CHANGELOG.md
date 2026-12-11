@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.1-m8] - 2026-12-11
+
+### Fixed & Hardened (M8 — Reliability, Data Integrity & AI Studio Compatibility)
+- **Atomic Trip Duplication**: Fixed `TripRepository.duplicateTrip` and added `TripDao.duplicateTripGraph` (`@Transaction`) to copy destinations, days, itinerary items, notes, and expenses (with `linkedBookingId = null`) while never cloning bookings and rolling back atomically on failure.
+- **Booking Provenance & Concurrency**: Added explicit `User-reported · Unverified by provider` badges (`TripDetailScreen`), localized `BookingStatus.label`, concurrent `SQLiteConstraintException` idempotency recovery, `markProviderVerified` guards, and negative-amount/blank-title validation.
+- **Backup, Privacy & App Check**: Configured explicit `backup_rules.xml` and `data_extraction_rules.xml` (backing up Room DB and DataStore while omitting App Check debug prefs and ephemeral caches); annotated `AppCheckInitializer` synchronous `.commit()` with `@SuppressLint("ApplySharedPref")`.
+- **Network & AI Resilience**: Added 35s OkHttp `callTimeout`, `ProviderHttpException` / `MalformedProviderResponseException`, Photon→Nominatim failover, NaN/coordinate bounds filtering, OSRM validation + Haversine fallback, 7-day `cached_places` TTL purge, `CancellationException` propagation, and fenced/malformed Gemini planner JSON handling.
+- **CI & Docs**: Added secret-free `.github/workflows/android-ci.yml`, 10 new unit/Robolectric/Compose regression tests (`33` total passing tests, `0` lint errors), and the M8 verification documentation suite (`docs/M8_*.md`, `FIREBASE_*.md`, `ANDROID_BACKUP_AND_PRIVACY.md`, `NETWORK_AND_PROVIDER_RELIABILITY.md`, `GITHUB_ACTIONS.md`, `OWNER_DEVICE_VERIFICATION.md`, `KNOWN_LIMITATIONS.md`).
+
 ## [1.0.0-mvp] - 2026-12-11
 
 ### Added

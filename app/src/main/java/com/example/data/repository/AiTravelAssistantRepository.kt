@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import com.example.core.common.DateUtils
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.UUID
 
@@ -250,7 +251,10 @@ class AiTravelAssistantRepository(
                 return@flow
             }
 
-            val plan = JSONObject(planJsonStr)
+            val plan = parsePlannerJson(planJsonStr) ?: run {
+                emit(AssistantStreamEvent.Failed("Assistant planner returned an unreadable plan format. Standard discovery and trip tools remain available."))
+                return@flow
+            }
             val destinationQuery = plan.optString("destinationQuery").takeIf { it.isNotBlank() }
                 ?: activeTrip?.name
                 ?: "Hurghada"
@@ -708,5 +712,19 @@ class AiTravelAssistantRepository(
             Log.w(TAG, "Primary model hit transient failure; failing over to flash-lite", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    internal fun parsePlannerJson(raw: String): JSONObject? {
+        val cleaned = raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        if (cleaned.isBlank()) return null
+        return try {
+            JSONObject(cleaned)
+        } catch (_: JSONException) {
+            null
+        }
     }
 }

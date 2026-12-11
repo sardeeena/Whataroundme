@@ -1,5 +1,6 @@
 package com.example.core.security
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -21,6 +22,7 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
  * Configures Firebase App Check before any Compose UI, ViewModel, or Firebase AI Logic call.
  * Uses synchronous .commit() in debug mode so DebugAppCheckProviderFactory reads the secret immediately.
  */
+@SuppressLint("ApplySharedPref")
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {

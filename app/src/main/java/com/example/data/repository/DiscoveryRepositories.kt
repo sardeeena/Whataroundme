@@ -33,6 +33,10 @@ class PlaceRepository(
     fun observeIsFavorite(targetId: String, targetType: String = "PLACE"): Flow<Boolean> =
         localDao.observeIsFavorite(targetId, targetType)
 
+    companion object {
+        private const val CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000L
+    }
+
     suspend fun searchText(
         query: String,
         center: GeoPoint?,
@@ -50,7 +54,9 @@ class PlaceRepository(
         }
         val result = provider.searchByText(query, center, boundingBox)
         result.getOrNull()?.takeIf { it.isNotEmpty() }?.let { places ->
-            localDao.cachePlaces(places.take(40).map { it.toCachedEntity() })
+            val now = System.currentTimeMillis()
+            localDao.cachePlaces(places.take(40).map { it.toCachedEntity(now) })
+            localDao.purgeStalePlaceCache(now - CACHE_TTL_MS)
         }
         return result
     }
@@ -58,7 +64,9 @@ class PlaceRepository(
     suspend fun searchCategory(category: PlaceCategory, center: GeoPoint): Result<List<Place>> {
         val result = provider.searchNearbyCategory(category, center)
         result.getOrNull()?.takeIf { it.isNotEmpty() }?.let { places ->
-            localDao.cachePlaces(places.take(40).map { it.toCachedEntity() })
+            val now = System.currentTimeMillis()
+            localDao.cachePlaces(places.take(40).map { it.toCachedEntity(now) })
+            localDao.purgeStalePlaceCache(now - CACHE_TTL_MS)
         }
         return result
     }
@@ -70,13 +78,17 @@ class PlaceRepository(
     ): Result<List<Place>> {
         val result = provider.searchInBounds(query, category, bounds)
         result.getOrNull()?.takeIf { it.isNotEmpty() }?.let { places ->
-            localDao.cachePlaces(places.take(40).map { it.toCachedEntity() })
+            val now = System.currentTimeMillis()
+            localDao.cachePlaces(places.take(40).map { it.toCachedEntity(now) })
+            localDao.purgeStalePlaceCache(now - CACHE_TTL_MS)
         }
         return result
     }
 
-    suspend fun getCachedPlacesFallback(): List<Place> =
-        localDao.getCachedPlaces().map { it.toDomain() }
+    suspend fun getCachedPlacesFallback(): List<Place> {
+        localDao.purgeStalePlaceCache(System.currentTimeMillis() - CACHE_TTL_MS)
+        return localDao.getCachedPlaces().map { it.toDomain() }
+    }
 
     suspend fun toggleFavorite(
         targetId: String,

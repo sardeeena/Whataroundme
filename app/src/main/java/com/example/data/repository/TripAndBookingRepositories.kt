@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.database.sqlite.SQLiteConstraintException
 import com.example.core.database.BookingDao
 import com.example.core.database.TripDao
 import com.example.core.database.toDomain
@@ -41,8 +42,11 @@ class TripRepository(private val tripDao: TripDao) {
         tripDao.observeNotes(tripId).map { list -> list.map { it.toDomain() } }
 
     suspend fun getTripByIdSync(tripId: String): Trip? = tripDao.getTripById(tripId)?.toDomain()
+    suspend fun getDestinationsSync(tripId: String): List<TripDestination> = tripDao.getDestinationsSync(tripId).map { it.toDomain() }
     suspend fun getDaysSync(tripId: String): List<TripDay> = tripDao.getDaysSync(tripId).map { it.toDomain() }
     suspend fun getItemsSync(tripId: String): List<ItineraryItem> = tripDao.getItineraryItemsSync(tripId).map { it.toDomain() }
+    suspend fun getNotesSync(tripId: String): List<TravelNote> = tripDao.getNotesSync(tripId).map { it.toDomain() }
+    suspend fun getExpensesSync(tripId: String): List<TripExpense> = tripDao.getExpensesSync(tripId).map { it.toDomain() }
 
     suspend fun createTrip(
         name: String,
@@ -104,10 +108,18 @@ class TripRepository(private val tripDao: TripDao) {
         tripDao.deleteTripById(tripId)
     }
 
+    /**
+     * Atomically duplicates a trip and its editable planning graph (metadata, destinations,
+     * days, itinerary items, travel notes, and expenses) with fresh IDs and remapped foreign keys.
+     * Bookings are intentionally NOT duplicated so external or confirmed reservations are never doubled.
+     */
     suspend fun duplicateTrip(sourceTripId: String): Trip? {
         val original = tripDao.getTripById(sourceTripId)?.toDomain() ?: return null
+        val origDestinations = tripDao.getDestinationsSync(sourceTripId).map { it.toDomain() }
         val origDays = tripDao.getDaysSync(sourceTripId).map { it.toDomain() }
         val origItems = tripDao.getItineraryItemsSync(sourceTripId).map { it.toDomain() }
+        val origNotes = tripDao.getNotesSync(sourceTripId).map { it.toDomain() }
+        val origExpenses = tripDao.getExpensesSync(sourceTripId).map { it.toDomain() }
 
         val now = System.currentTimeMillis()
         val newTripId = UUID.randomUUID().toString()
@@ -119,20 +131,51 @@ class TripRepository(private val tripDao: TripDao) {
             updatedAtEpochMs = now
         )
 
+        val newDestinations = origDestinations.mapIndexed { index, dest ->
+            dest.copy(
+                id = UUID.randomUUID().toString(),
+                tripId = newTripId,
+                sortOrder = dest.sortOrder.takeIf { it >= 0 } ?: index
+            )
+        }
+
         val dayIdMap = mutableMapOf<String, String>()
         val newDays = origDays.map { d ->
             val newDayId = UUID.randomUUID().toString()
             dayIdMap[d.id] = newDayId
             d.copy(id = newDayId, tripId = newTripId)
         }
-        tripDao.createTripGraph(copyTrip.toEntity(), emptyList(), newDays.map { it.toEntity() })
+
         val copiedItems = origItems.mapNotNull { item ->
             val mappedDayId = dayIdMap[item.dayId] ?: return@mapNotNull null
             item.copy(id = UUID.randomUUID().toString(), tripId = newTripId, dayId = mappedDayId)
         }
-        if (copiedItems.isNotEmpty()) {
-            tripDao.insertItineraryItems(copiedItems.map { it.toEntity() })
+
+        val copiedNotes = origNotes.map { note ->
+            note.copy(
+                id = UUID.randomUUID().toString(),
+                tripId = newTripId,
+                updatedAtEpochMs = now
+            )
         }
+
+        val copiedExpenses = origExpenses.map { expense ->
+            expense.copy(
+                id = UUID.randomUUID().toString(),
+                tripId = newTripId,
+                linkedBookingId = null, // Never link copied budget items to the original trip's bookings
+                createdAtEpochMs = now
+            )
+        }
+
+        tripDao.duplicateTripGraph(
+            trip = copyTrip.toEntity(),
+            destinations = newDestinations.map { it.toEntity() },
+            days = newDays.map { it.toEntity() },
+            items = copiedItems.map { it.toEntity() },
+            notes = copiedNotes.map { it.toEntity() },
+            expenses = copiedExpenses.map { it.toEntity() }
+        )
         return copyTrip
     }
 
@@ -294,7 +337,8 @@ class BookingRepository(private val bookingDao: BookingDao) {
         bookingDao.observeBookingsForTrip(tripId).map { list -> list.map { it.toDomain() } }
 
     /**
-     * Records a user-reported external booking with idempotency protection so retries never duplicate rows.
+     * Records a user-reported external booking with atomic idempotency protection so repeated
+     * or concurrent submissions with the same idempotencyKey never duplicate rows.
      */
     suspend fun recordExternalBooking(
         tripId: String?,
@@ -310,21 +354,30 @@ class BookingRepository(private val bookingDao: BookingDao) {
         notes: String = "",
         idempotencyKey: String = UUID.randomUUID().toString()
     ): Result<Booking> {
-        val existing = bookingDao.findByIdempotencyKey(idempotencyKey)
+        val trimmedTitle = title.trim()
+        if (trimmedTitle.isBlank()) {
+            return Result.failure(IllegalArgumentException("Booking title must not be blank"))
+        }
+        if (amount != null && (amount.isNaN() || amount < 0.0)) {
+            return Result.failure(IllegalArgumentException("Booking amount cannot be negative"))
+        }
+        val normalizedKey = idempotencyKey.trim().ifBlank { UUID.randomUUID().toString() }
+        val existing = bookingDao.findByIdempotencyKey(normalizedKey)
         if (existing != null) {
             return Result.success(existing.toDomain())
         }
         val now = System.currentTimeMillis()
+        val trimmedRef = confirmationReference?.trim()?.takeIf { it.isNotBlank() }
         val booking = Booking(
             id = UUID.randomUUID().toString(),
             tripId = tripId,
-            title = title.trim(),
+            title = trimmedTitle,
             itemType = itemType,
             kind = BookingKind.EXTERNAL_USER_REPORTED,
-            status = if (!confirmationReference.isNullOrBlank()) BookingStatus.CONFIRMED else BookingStatus.DRAFT,
+            status = if (trimmedRef != null) BookingStatus.CONFIRMED else BookingStatus.DRAFT,
             providerName = providerName.trim().ifBlank { "External Provider" },
-            confirmationReference = confirmationReference?.trim()?.takeIf { it.isNotBlank() },
-            idempotencyKey = idempotencyKey,
+            confirmationReference = trimmedRef,
+            idempotencyKey = normalizedKey,
             amount = amount,
             currency = currency,
             checkInOrStartIso = checkInOrStartIso,
@@ -332,14 +385,23 @@ class BookingRepository(private val bookingDao: BookingDao) {
             notes = notes.trim(),
             providerRef = BookingProviderReference(
                 providerId = "external_user_reported",
-                providerBookingId = confirmationReference?.trim()?.takeIf { it.isNotBlank() },
+                providerBookingId = null,
                 externalUrl = externalUrl
             ),
             createdAtEpochMs = now,
             updatedAtEpochMs = now
         )
-        bookingDao.insertBooking(booking.toEntity())
-        return Result.success(booking)
+        return try {
+            bookingDao.insertBooking(booking.toEntity())
+            Result.success(booking)
+        } catch (e: SQLiteConstraintException) {
+            val concurrent = bookingDao.findByIdempotencyKey(normalizedKey)
+            if (concurrent != null) {
+                Result.success(concurrent.toDomain())
+            } else {
+                Result.failure(e)
+            }
+        }
     }
 
     suspend fun transitionStatus(bookingId: String, nextStatus: BookingStatus, reason: String? = null): Result<Booking> {
@@ -351,6 +413,32 @@ class BookingRepository(private val bookingDao: BookingDao) {
         val updated = current.copy(
             status = nextStatus,
             cancellationDetails = if (nextStatus == BookingStatus.CANCELLED) reason else current.cancellationDetails,
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+        bookingDao.updateBooking(updated.toEntity())
+        return Result.success(updated)
+    }
+
+    /**
+     * Prevents user-reported external bookings from ever being promoted to provider-verified reservations.
+     */
+    suspend fun markProviderVerified(bookingId: String, providerBookingId: String): Result<Booking> {
+        val current = bookingDao.getById(bookingId)?.toDomain()
+            ?: return Result.failure(IllegalArgumentException("Booking not found"))
+        if (current.kind == BookingKind.EXTERNAL_USER_REPORTED) {
+            return Result.failure(
+                IllegalStateException("User-reported external bookings cannot transition to provider-verified status")
+            )
+        }
+        if (providerBookingId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Provider booking ID is required"))
+        }
+        if (!current.status.canTransitionTo(BookingStatus.CONFIRMED) && current.status != BookingStatus.CONFIRMED) {
+            return Result.failure(IllegalStateException("Invalid transition ${current.status} -> CONFIRMED"))
+        }
+        val updated = current.copy(
+            status = BookingStatus.CONFIRMED,
+            providerRef = current.providerRef.copy(providerBookingId = providerBookingId.trim()),
             updatedAtEpochMs = System.currentTimeMillis()
         )
         bookingDao.updateBooking(updated.toEntity())

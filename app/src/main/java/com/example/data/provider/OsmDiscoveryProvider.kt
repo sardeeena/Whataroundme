@@ -8,7 +8,9 @@ import com.example.core.model.GeoPoint
 import com.example.core.model.Place
 import com.example.core.model.PlaceCategory
 import com.example.core.model.PlaceProviderReference
+import com.example.core.network.MalformedProviderResponseException
 import com.example.core.network.NetworkClients
+import com.example.core.network.ProviderHttpException
 import com.example.core.network.RequestThrottler
 import com.example.core.providers.PlaceSearchProvider
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.net.URLEncoder
 import kotlin.coroutines.cancellation.CancellationException
@@ -31,14 +34,14 @@ import kotlin.coroutines.cancellation.CancellationException
  * Strictly preserves OSM attribution & license, and never fabricates ratings or prices.
  */
 class OsmDiscoveryProvider(
-    private val client: OkHttpClient = NetworkClients.okHttpClient
+    private val client: OkHttpClient = NetworkClients.okHttpClient,
+    private val photonThrottler: RequestThrottler = RequestThrottler(750L),
+    private val nominatimThrottler: RequestThrottler = RequestThrottler(1_150L),
+    private val overpassThrottler: RequestThrottler = RequestThrottler(900L)
 ) : PlaceSearchProvider {
 
     override val providerId: String = "osm_discovery"
     override val displayName: String = "OpenStreetMap (Photon & Overpass)"
-
-    private val nominatimThrottler = RequestThrottler(1_150L)
-    private val overpassThrottler = RequestThrottler(900L)
 
     companion object {
         const val OSM_ATTRIBUTION = "© OpenStreetMap contributors"
@@ -74,18 +77,32 @@ class OsmDiscoveryProvider(
                 }
             }
 
-            val photonPlaces = queryPhoton(
-                query = intent.expandedTerms.firstOrNull() ?: query,
-                center = effectiveCenter,
-                boundingBox = effectiveBounds,
-                limit = limit.coerceIn(1, 40)
-            )
+            var photonError: Exception? = null
+            val photonPlaces = try {
+                queryPhoton(
+                    query = intent.expandedTerms.firstOrNull() ?: query,
+                    center = effectiveCenter,
+                    boundingBox = effectiveBounds,
+                    limit = limit.coerceIn(1, 40)
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                photonError = e
+                emptyList()
+            }
             if (photonPlaces.isNotEmpty()) {
                 return@withContext Result.success(rankPlaces(photonPlaces, intent.normalizedQuery, effectiveCenter))
             }
 
-            // Secondary fallback to Nominatim
-            val nominatimPlaces = queryNominatim(query, effectiveBounds, limit.coerceIn(1, 25))
+            // Secondary fallback to Nominatim when Photon returns empty or fails
+            val nominatimPlaces = try {
+                queryNominatim(query, effectiveBounds, limit.coerceIn(1, 25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (photonError != null) throw photonError else throw e
+            }
             Result.success(rankPlaces(nominatimPlaces, intent.normalizedQuery, effectiveCenter))
         } catch (e: CancellationException) {
             throw e
@@ -141,12 +158,12 @@ class OsmDiscoveryProvider(
         return executeOverpassQuery(overpassQl, defaultCategory)
     }
 
-    private fun queryPhoton(
+    private suspend fun queryPhoton(
         query: String,
         center: GeoPoint?,
         boundingBox: GeoBoundingBox?,
         limit: Int
-    ): List<Place> {
+    ): List<Place> = photonThrottler.throttle {
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")
         val urlBuilder = StringBuilder("$PHOTON_URL?q=$encoded&limit=$limit")
         if (center != null) {
@@ -158,10 +175,10 @@ class OsmDiscoveryProvider(
         val request = Request.Builder().url(urlBuilder.toString()).get().build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IllegalStateException("Photon search HTTP ${response.code}")
+                throw ProviderHttpException(response.code, "Photon")
             }
             val body = response.body?.string().orEmpty()
-            return parsePhotonGeoJson(body)
+            parsePhotonGeoJson(body)
         }
     }
 
@@ -178,7 +195,7 @@ class OsmDiscoveryProvider(
         val request = Request.Builder().url(urlBuilder.toString()).get().build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IllegalStateException("Nominatim HTTP ${response.code}")
+                throw ProviderHttpException(response.code, "Nominatim")
             }
             val body = response.body?.string().orEmpty()
             parseNominatimJson(body)
@@ -239,16 +256,23 @@ class OsmDiscoveryProvider(
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IllegalStateException("Overpass API HTTP ${response.code}")
+                throw ProviderHttpException(response.code, "Overpass API")
             }
             val raw = response.body?.string().orEmpty()
             parseOverpassJson(raw, defaultCategory)
         }
     }
 
+    private fun isValidCoordinate(lat: Double, lon: Double): Boolean =
+        !lat.isNaN() && !lon.isNaN() && lat in -90.0..90.0 && lon in -180.0..180.0
+
     internal fun parsePhotonGeoJson(jsonText: String): List<Place> {
         if (jsonText.isBlank()) return emptyList()
-        val root = JSONObject(jsonText)
+        val root = try {
+            JSONObject(jsonText)
+        } catch (e: JSONException) {
+            throw MalformedProviderResponseException("Photon", e)
+        }
         val features = root.optJSONArray("features") ?: return emptyList()
         val results = mutableListOf<Place>()
         for (i in 0 until features.length()) {
@@ -256,8 +280,9 @@ class OsmDiscoveryProvider(
             val geometry = feature.optJSONObject("geometry") ?: continue
             val coords = geometry.optJSONArray("coordinates") ?: continue
             if (coords.length() < 2) continue
-            val lon = coords.optDouble(0)
-            val lat = coords.optDouble(1)
+            val lon = coords.optDouble(0, Double.NaN)
+            val lat = coords.optDouble(1, Double.NaN)
+            if (!isValidCoordinate(lat, lon)) continue
             val props = feature.optJSONObject("properties") ?: continue
             val name = props.optString("name").takeIf { it.isNotBlank() }
                 ?: props.optString("street").takeIf { it.isNotBlank() }
@@ -302,12 +327,17 @@ class OsmDiscoveryProvider(
 
     internal fun parseNominatimJson(jsonText: String): List<Place> {
         if (jsonText.isBlank()) return emptyList()
-        val array = JSONArray(jsonText)
+        val array = try {
+            JSONArray(jsonText)
+        } catch (e: JSONException) {
+            throw MalformedProviderResponseException("Nominatim", e)
+        }
         val results = mutableListOf<Place>()
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
             val lat = obj.optString("lat").toDoubleOrNull() ?: continue
             val lon = obj.optString("lon").toDoubleOrNull() ?: continue
+            if (!isValidCoordinate(lat, lon)) continue
             val displayName = obj.optString("display_name")
             val name = obj.optString("name").takeIf { it.isNotBlank() }
                 ?: displayName.substringBefore(",").trim().takeIf { it.isNotBlank() }
@@ -352,7 +382,11 @@ class OsmDiscoveryProvider(
 
     internal fun parseOverpassJson(jsonText: String, defaultCategory: PlaceCategory): List<Place> {
         if (jsonText.isBlank()) return emptyList()
-        val root = JSONObject(jsonText)
+        val root = try {
+            JSONObject(jsonText)
+        } catch (e: JSONException) {
+            throw MalformedProviderResponseException("Overpass API", e)
+        }
         val elements = root.optJSONArray("elements") ?: return emptyList()
         val results = mutableListOf<Place>()
         for (i in 0 until elements.length()) {
@@ -363,8 +397,9 @@ class OsmDiscoveryProvider(
                 ?: tags.optString("name:ar").takeIf { it.isNotBlank() }
                 ?: continue
             val centerObj = el.optJSONObject("center")
-            val lat = if (el.has("lat")) el.optDouble("lat") else centerObj?.optDouble("lat") ?: continue
-            val lon = if (el.has("lon")) el.optDouble("lon") else centerObj?.optDouble("lon") ?: continue
+            val lat = if (el.has("lat")) el.optDouble("lat", Double.NaN) else centerObj?.optDouble("lat", Double.NaN) ?: continue
+            val lon = if (el.has("lon")) el.optDouble("lon", Double.NaN) else centerObj?.optDouble("lon", Double.NaN) ?: continue
+            if (!isValidCoordinate(lat, lon)) continue
             val id = el.optLong("id", i.toLong()).toString()
             val elType = el.optString("type", "node")
 

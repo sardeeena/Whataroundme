@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,8 +78,10 @@ import com.example.core.maps.MapRepository
 import com.example.core.maps.WhatAroundMeMapView
 import com.example.core.model.AppLanguage
 import com.example.core.model.Booking
+import com.example.core.model.BookingKind
 import com.example.core.model.BookingStatus
 import com.example.core.model.ConflictSeverity
+import com.example.core.model.DataOrigin
 import com.example.core.model.DistanceUnit
 import com.example.core.model.ExpenseCategory
 import com.example.core.model.ExpenseKind
@@ -618,34 +621,54 @@ private fun BudgetMetricRow(label: String, value: String, tint: androidx.compose
 }
 
 @Composable
-private fun BookingRecordCard(
+fun BookingRecordCard(
     booking: Booking,
     language: AppLanguage,
     onMarkCompleted: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isArabic = language == AppLanguage.ARABIC
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("booking_card_${booking.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(booking.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                Text(booking.status.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                DataOriginBadge(
+                    origin = if (booking.isProviderVerified) DataOrigin.VERIFIED_PROVIDER else DataOrigin.USER_REPORTED,
+                    language = language
+                )
             }
-            Text("Provider: ${booking.providerName} · Ref: ${booking.confirmationReference ?: "Draft"}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = booking.provenanceLabel(isArabic),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (booking.kind == BookingKind.EXTERNAL_USER_REPORTED) AmberWarning else EmeraldStatus,
+                modifier = Modifier.testTag("booking_provenance_${booking.id}")
+            )
+            Text(
+                text = "${stringResource(R.string.booking_status_label)}: ${booking.status.label(isArabic)} · ${booking.providerName} · Ref: ${booking.confirmationReference ?: "Draft"}",
+                style = MaterialTheme.typography.bodySmall
+            )
             booking.amount?.let { amt ->
                 Text(CurrencyFormatter.format(amt, booking.currency, language), style = MaterialTheme.typography.labelLarge)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (booking.status.canTransitionTo(BookingStatus.COMPLETED)) {
-                    OutlinedButton(onClick = onMarkCompleted) { Text("Complete") }
+                    OutlinedButton(onClick = onMarkCompleted) { Text(if (isArabic) "إكمال" else "Complete") }
                 }
                 if (booking.status.canTransitionTo(BookingStatus.CANCELLED)) {
-                    OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                    OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                 }
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, stringResource(R.string.action_delete)) }

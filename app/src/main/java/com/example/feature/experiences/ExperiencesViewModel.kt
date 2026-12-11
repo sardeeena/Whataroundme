@@ -160,7 +160,7 @@ class ExperiencesViewModel(
                 checkOutOrEndIso = null,
                 externalUrl = buildExternalPartnerUrl(exp)
             ).onSuccess {
-                _uiState.update { it.copy(statusMessage = "External activity booking saved.") }
+                _uiState.update { it.copy(statusMessage = "External activity booking saved as user-reported (unverified).") }
             }
         }
     }

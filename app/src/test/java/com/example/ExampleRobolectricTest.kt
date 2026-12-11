@@ -56,6 +56,12 @@ import com.example.feature.stay.StayScreen
 import com.example.feature.stay.StayViewModel
 import com.example.feature.travelassistant.TravelAssistantScreen
 import com.example.feature.travelassistant.TravelAssistantViewModel
+import com.example.core.model.Booking
+import com.example.core.model.BookingKind
+import com.example.core.model.BookingProviderReference
+import com.example.core.model.BookingStatus
+import com.example.core.model.ItineraryItemType
+import com.example.feature.tripplanner.BookingRecordCard
 import com.example.feature.tripplanner.TripPlannerViewModel
 import com.example.feature.tripplanner.TripsScreen
 import org.junit.After
@@ -314,6 +320,41 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("assistant_input").assertIsDisplayed()
         composeTestRule.onNodeWithTag("assistant_send_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `booking record card displays explicit user-reported unverified provenance`() {
+        val sampleBooking = Booking(
+            id = "b_ext_1",
+            tripId = "t1",
+            title = "Sunrise Resort Reservation",
+            itemType = ItineraryItemType.ACCOMMODATION,
+            kind = BookingKind.EXTERNAL_USER_REPORTED,
+            status = BookingStatus.CONFIRMED,
+            providerName = "Booking.com",
+            confirmationReference = "EXT-5511",
+            idempotencyKey = "k-ext-1",
+            amount = 9500.0,
+            currency = "EGP",
+            providerRef = BookingProviderReference("external_user_reported", null, "https://www.booking.com"),
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 1L
+        )
+        composeTestRule.setContent {
+            WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
+                BookingRecordCard(
+                    booking = sampleBooking,
+                    language = AppLanguage.ENGLISH,
+                    onMarkCompleted = {},
+                    onCancel = {},
+                    onDelete = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("booking_card_b_ext_1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("booking_provenance_b_ext_1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("User-reported · Unverified by provider").assertIsDisplayed()
     }
 
     private fun samplePlaces() = listOf(

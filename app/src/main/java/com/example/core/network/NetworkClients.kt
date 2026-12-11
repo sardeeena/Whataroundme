@@ -30,6 +30,21 @@ class RequestThrottler(private val minIntervalMs: Long = 1_100L) {
     }
 }
 
+class ProviderHttpException(
+    val statusCode: Int,
+    val provider: String,
+    message: String = when (statusCode) {
+        429 -> "$provider rate limit reached (HTTP 429). Please retry shortly."
+        in 500..599 -> "$provider service temporarily unavailable (HTTP $statusCode)."
+        else -> "$provider HTTP $statusCode error."
+    }
+) : IllegalStateException(message)
+
+class MalformedProviderResponseException(
+    val provider: String,
+    cause: Throwable? = null
+) : IllegalStateException("$provider returned an invalid response payload.", cause)
+
 object NetworkClients {
     private const val USER_AGENT = "WhatAroundMe-Android/1.0 (https://github.com/what-around-me; travel-assistant)"
 
@@ -54,6 +69,7 @@ object NetworkClients {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(35, TimeUnit.SECONDS)
             .addInterceptor(httpsOnlyInterceptor)
             .addInterceptor(userAgentInterceptor)
 

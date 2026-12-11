@@ -31,6 +31,9 @@ interface TripDao {
     @Query("SELECT * FROM trip_destinations WHERE tripId = :tripId ORDER BY sortOrder ASC")
     fun observeDestinations(tripId: String): Flow<List<TripDestinationEntity>>
 
+    @Query("SELECT * FROM trip_destinations WHERE tripId = :tripId ORDER BY sortOrder ASC")
+    suspend fun getDestinationsSync(tripId: String): List<TripDestinationEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDestinations(destinations: List<TripDestinationEntity>)
 
@@ -70,8 +73,14 @@ interface TripDao {
     @Query("SELECT * FROM trip_expenses WHERE tripId = :tripId ORDER BY createdAtEpochMs DESC")
     fun observeExpenses(tripId: String): Flow<List<TripExpenseEntity>>
 
+    @Query("SELECT * FROM trip_expenses WHERE tripId = :tripId ORDER BY createdAtEpochMs ASC")
+    suspend fun getExpensesSync(tripId: String): List<TripExpenseEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExpense(expense: TripExpenseEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertExpenses(expenses: List<TripExpenseEntity>)
 
     @Query("DELETE FROM trip_expenses WHERE id = :expenseId")
     suspend fun deleteExpense(expenseId: String)
@@ -79,8 +88,14 @@ interface TripDao {
     @Query("SELECT * FROM travel_notes WHERE tripId = :tripId ORDER BY updatedAtEpochMs DESC")
     fun observeNotes(tripId: String): Flow<List<TravelNoteEntity>>
 
+    @Query("SELECT * FROM travel_notes WHERE tripId = :tripId ORDER BY updatedAtEpochMs ASC")
+    suspend fun getNotesSync(tripId: String): List<TravelNoteEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNote(note: TravelNoteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNotes(notes: List<TravelNoteEntity>)
 
     @Query("DELETE FROM travel_notes WHERE id = :noteId")
     suspend fun deleteNote(noteId: String)
@@ -94,6 +109,23 @@ interface TripDao {
         insertTrip(trip)
         if (destinations.isNotEmpty()) insertDestinations(destinations)
         if (days.isNotEmpty()) insertDays(days)
+    }
+
+    @Transaction
+    suspend fun duplicateTripGraph(
+        trip: TripEntity,
+        destinations: List<TripDestinationEntity>,
+        days: List<TripDayEntity>,
+        items: List<ItineraryItemEntity>,
+        notes: List<TravelNoteEntity>,
+        expenses: List<TripExpenseEntity>
+    ) {
+        insertTrip(trip)
+        if (destinations.isNotEmpty()) insertDestinations(destinations)
+        if (days.isNotEmpty()) insertDays(days)
+        if (items.isNotEmpty()) insertItineraryItems(items)
+        if (notes.isNotEmpty()) insertNotes(notes)
+        if (expenses.isNotEmpty()) insertExpenses(expenses)
     }
 
     @Transaction

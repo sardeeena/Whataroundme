@@ -1,0 +1,258 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.database.WhatAroundMeDatabase
+import com.example.core.model.GeoPoint
+import com.example.core.model.PlaceCategory
+import com.example.core.network.MalformedProviderResponseException
+import com.example.core.network.ProviderHttpException
+import com.example.core.network.RequestThrottler
+import com.example.data.provider.HonestAccommodationProvider
+import com.example.data.provider.HonestExperienceProvider
+import com.example.data.provider.OsmDiscoveryProvider
+import com.example.data.provider.OsrmRoutingProvider
+import com.example.data.repository.AiTravelAssistantRepository
+import com.example.data.repository.ExperienceRepository
+import com.example.data.repository.PlaceRepository
+import com.example.data.repository.StayRepository
+import com.example.data.repository.TripRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.IOException
+import java.net.SocketTimeoutException
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class NetworkReliabilityTest {
+
+    private lateinit var db: WhatAroundMeDatabase
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, WhatAroundMeDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun teardown() {
+        db.close()
+    }
+
+    private fun clientWithHandler(handler: (String) -> Response): OkHttpClient {
+        return OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                handler(chain.request().url.toString())
+            })
+            .build()
+    }
+
+    private fun jsonResponse(url: String, code: Int, body: String): Response {
+        val req = okhttp3.Request.Builder().url(url).build()
+        return Response.Builder()
+            .request(req)
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code == 200) "OK" else "Error $code")
+            .body(body.toResponseBody("application/json".toMediaType()))
+            .build()
+    }
+
+    private fun zeroThrottleProvider(client: OkHttpClient): OsmDiscoveryProvider =
+        OsmDiscoveryProvider(
+            client = client,
+            photonThrottler = RequestThrottler(0L),
+            nominatimThrottler = RequestThrottler(0L),
+            overpassThrottler = RequestThrottler(0L)
+        )
+
+    @Test
+    fun `osm provider handles HTTP 429 rate limit and falls back to nominatim when photon fails`() = runTest {
+        val client = clientWithHandler { url ->
+            when {
+                url.contains("photon.komoot.io") -> jsonResponse(url, 429, """{"error":"too many requests"}""")
+                url.contains("nominatim.openstreetmap.org") -> jsonResponse(
+                    url,
+                    200,
+                    """[{"osm_id":101,"osm_type":"node","lat":"27.2244","lon":"33.8415","display_name":"Hurghada Marina, Hurghada","name":"Hurghada Marina","category":"leisure","type":"marina"}]"""
+                )
+                else -> jsonResponse(url, 500, "{}")
+            }
+        }
+        val provider = zeroThrottleProvider(client)
+        val res = provider.searchByText("Hurghada Marina", GeoPoint(27.22, 33.84), null)
+        assertTrue(res.isSuccess)
+        assertEquals(1, res.getOrThrow().size)
+        assertEquals("Hurghada Marina", res.getOrThrow().first().name)
+    }
+
+    @Test
+    fun `osm provider surfaces ProviderHttpException when both photon and nominatim return 429 or 500`() = runTest {
+        val client = clientWithHandler { url ->
+            when {
+                url.contains("photon.komoot.io") -> jsonResponse(url, 429, "{}")
+                else -> jsonResponse(url, 503, "{}")
+            }
+        }
+        val provider = zeroThrottleProvider(client)
+        val res = provider.searchByText("Luxor Temple", null, null)
+        assertTrue(res.isFailure)
+        val ex = res.exceptionOrNull()
+        assertTrue(ex is ProviderHttpException)
+        assertEquals(429, (ex as ProviderHttpException).statusCode)
+    }
+
+    @Test
+    fun `osm provider rejects malformed JSON cleanly and skips NaN or out-of-range coordinates`() = runTest {
+        val provider = zeroThrottleProvider(OkHttpClient())
+
+        var threwMalformed = false
+        try {
+            provider.parsePhotonGeoJson("{not-valid-json")
+        } catch (_: MalformedProviderResponseException) {
+            threwMalformed = true
+        }
+        assertTrue(threwMalformed)
+
+        // Valid JSON with one corrupt coordinate entry and one valid entry
+        val partialJson = """
+            {
+              "features": [
+                {
+                  "geometry": {"coordinates": ["bad", null]},
+                  "properties": {"osm_id": 1, "name": "Corrupt Node"}
+                },
+                {
+                  "geometry": {"coordinates": [33.8415, 27.2244]},
+                  "properties": {"osm_id": 2, "osm_type": "N", "name": "Valid Marina", "osm_key": "leisure", "osm_value": "marina"}
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = provider.parsePhotonGeoJson(partialJson)
+        assertEquals(1, parsed.size)
+        assertEquals("Valid Marina", parsed.first().name)
+    }
+
+    @Test
+    fun `osm provider handles empty results and propagates CancellationException`() = runTest {
+        val emptyClient = clientWithHandler { url ->
+            when {
+                url.contains("photon.komoot.io") -> jsonResponse(url, 200, """{"features":[]}""")
+                else -> jsonResponse(url, 200, "[]")
+            }
+        }
+        val emptyRes = zeroThrottleProvider(emptyClient).searchByText("NonexistentXYZ", null, null)
+        assertTrue(emptyRes.isSuccess)
+        assertTrue(emptyRes.getOrThrow().isEmpty())
+
+        val cancellingClient = clientWithHandler { _ ->
+            throw CancellationException("caller cancelled")
+        }
+        var cancelled = false
+        try {
+            zeroThrottleProvider(cancellingClient).searchNearbyCategory(PlaceCategory.CAFE, GeoPoint(27.22, 33.84))
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue("CancellationException must not be swallowed into Result.failure", cancelled)
+    }
+
+    @Test
+    fun `place repository serves cached offline results after timeout IOException`() = runTest {
+        var shouldFailNetwork = false
+        val client = clientWithHandler { url ->
+            if (shouldFailNetwork) throw SocketTimeoutException("Simulated read timeout")
+            when {
+                url.contains("photon.komoot.io") -> jsonResponse(
+                    url,
+                    200,
+                    """{"features":[{"geometry":{"coordinates":[31.2336,30.0478]},"properties":{"osm_id":77,"osm_type":"N","name":"Tahrir Cafe","osm_key":"amenity","osm_value":"cafe"}}]}"""
+                )
+                else -> jsonResponse(url, 200, "[]")
+            }
+        }
+        val repo = PlaceRepository(zeroThrottleProvider(client), db.discoveryLocalDao())
+
+        val online = repo.searchText("Tahrir Cafe", GeoPoint(30.04, 31.23), null)
+        assertTrue(online.isSuccess)
+        assertEquals(1, online.getOrThrow().size)
+
+        shouldFailNetwork = true
+        val offline = repo.searchText("Tahrir Cafe", GeoPoint(30.04, 31.23), null, recordHistory = false)
+        assertTrue(offline.isFailure)
+        assertTrue(offline.exceptionOrNull() is IOException)
+
+        val cached = repo.getCachedPlacesFallback()
+        assertEquals(1, cached.size)
+        assertEquals("Tahrir Cafe", cached.first().name)
+    }
+
+    @Test
+    fun `osrm routing parses real route and falls back honestly on 500 or malformed JSON`() = runTest {
+        val p1 = GeoPoint(30.0444, 31.2357)
+        val p2 = GeoPoint(29.9792, 31.1342)
+
+        val okClient = clientWithHandler { url ->
+            jsonResponse(
+                url,
+                200,
+                """{"routes":[{"distance":15200.0,"duration":1320.0,"geometry":{"coordinates":[[31.2357,30.0444],[31.18,30.01],[31.1342,29.9792]]}}]}"""
+            )
+        }
+        val okRes = OsrmRoutingProvider(okClient).calculateRoute(listOf(p1, p2)).getOrThrow()
+        assertFalse(okRes.isEstimatedFallback)
+        assertEquals(15200.0, okRes.totalDistanceMeters, 0.1)
+        assertEquals(3, okRes.polylinePoints.size)
+
+        val errorClient = clientWithHandler { url -> jsonResponse(url, 500, "{bad-json") }
+        val fallbackRes = OsrmRoutingProvider(errorClient).calculateRoute(listOf(p1, p2)).getOrThrow()
+        assertTrue(fallbackRes.isEstimatedFallback)
+        assertEquals(2, fallbackRes.polylinePoints.size)
+    }
+
+    @Test
+    fun `ai assistant planner json parser handles fenced json and rejects malformed text`() {
+        val osm = zeroThrottleProvider(OkHttpClient())
+        val placeRepo = PlaceRepository(osm, db.discoveryLocalDao())
+        val aiRepo = AiTravelAssistantRepository(
+            placeRepository = placeRepo,
+            stayRepository = StayRepository(HonestAccommodationProvider(osm)),
+            experienceRepository = ExperienceRepository(HonestExperienceProvider(osm)),
+            routingProvider = OsrmRoutingProvider(),
+            tripRepository = TripRepository(db.tripDao())
+        )
+
+        val fenced = """
+            ```json
+            {"destinationQuery":"Hurghada","searchAccommodations":true,"proposedMutationType":"NONE"}
+            ```
+        """.trimIndent()
+        val parsed = aiRepo.parsePlannerJson(fenced)
+        assertNotNull(parsed)
+        assertEquals("Hurghada", parsed!!.getString("destinationQuery"))
+
+        assertNull(aiRepo.parsePlannerJson("I cannot produce JSON right now"))
+        assertNull(aiRepo.parsePlannerJson("   "))
+    }
+}

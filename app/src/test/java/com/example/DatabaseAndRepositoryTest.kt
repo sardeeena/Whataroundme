@@ -29,8 +29,20 @@ import com.example.data.repository.PlaceRepository
 import com.example.data.repository.ProposedItineraryEntry
 import com.example.data.repository.StayRepository
 import com.example.data.repository.TripRepository
+import android.database.sqlite.SQLiteConstraintException
+import com.example.core.database.ItineraryItemEntity
+import com.example.core.database.TripDayEntity
+import com.example.core.database.TripDestinationEntity
+import com.example.core.database.TripEntity
+import com.example.core.database.TripExpenseEntity
+import com.example.core.database.TravelNoteEntity
+import com.example.core.model.BookingKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -119,12 +131,201 @@ class DatabaseAndRepositoryTest {
         assertEquals(1, tripRepository.observeExpenses(trip.id).first().size)
         assertEquals(1, tripRepository.observeNotes(trip.id).first().size)
 
-        // Duplicate trip preserves days and items under new IDs
+        // Duplicate trip preserves metadata, destinations, days, items, notes, and expenses under fresh IDs
+        // while leaving original untouched and NEVER duplicating bookings
+        bookingRepository.recordExternalBooking(
+            tripId = trip.id,
+            title = "Sunrise Crystal Bay",
+            itemType = ItineraryItemType.ACCOMMODATION,
+            providerName = "Booking.com",
+            confirmationReference = "BK-778899",
+            amount = 9000.0,
+            currency = "EGP",
+            checkInOrStartIso = "2026-12-20",
+            checkOutOrEndIso = "2026-12-22",
+            externalUrl = "https://www.booking.com",
+            idempotencyKey = "dup-test-booking-1"
+        )
+        assertEquals(1, bookingRepository.observeTripBookings(trip.id).first().size)
+
         val copy = tripRepository.duplicateTrip(trip.id)
         assertNotNull(copy)
-        assertEquals("Red Sea Escape (Copy)", copy!!.name)
-        assertEquals(3, tripRepository.getDaysSync(copy.id).size)
-        assertEquals(2, tripRepository.getItemsSync(copy.id).size)
+        val copiedTrip = copy!!
+        assertTrue(copiedTrip.id != trip.id)
+        assertEquals("Red Sea Escape (Copy)", copiedTrip.name)
+        assertEquals(trip.notes, copiedTrip.notes)
+        assertEquals(trip.preferences, copiedTrip.preferences)
+
+        val origDests = tripRepository.getDestinationsSync(trip.id)
+        val copyDests = tripRepository.getDestinationsSync(copiedTrip.id)
+        assertEquals(2, copyDests.size)
+        assertEquals(listOf("Hurghada", "El Gouna"), copyDests.map { it.name })
+        assertEquals(listOf(0, 1), copyDests.map { it.sortOrder })
+        assertTrue(copyDests.none { cd -> origDests.any { it.id == cd.id } })
+
+        val copyDays = tripRepository.getDaysSync(copiedTrip.id)
+        assertEquals(3, copyDays.size)
+        assertEquals(days.map { it.dayNumber }, copyDays.map { it.dayNumber })
+        assertEquals(days.map { it.dateIso }, copyDays.map { it.dateIso })
+        assertTrue(copyDays.none { cd -> days.any { it.id == cd.id } })
+
+        val origItems = tripRepository.getItemsSync(trip.id)
+        val copyItems = tripRepository.getItemsSync(copiedTrip.id)
+        assertEquals(2, copyItems.size)
+        assertTrue(copyItems.all { it.tripId == copiedTrip.id && copyDays.any { d -> d.id == it.dayId } })
+        assertTrue(copyItems.none { ci -> origItems.any { it.id == ci.id || it.dayId == ci.dayId } })
+
+        val copyNotes = tripRepository.getNotesSync(copiedTrip.id)
+        assertEquals(1, copyNotes.size)
+        assertEquals("Pickup", copyNotes.first().title)
+        assertEquals("Lobby at 08:30", copyNotes.first().content)
+
+        val copyExpenses = tripRepository.getExpensesSync(copiedTrip.id)
+        assertEquals(1, copyExpenses.size)
+        assertEquals("Marina Boat Deposit", copyExpenses.first().title)
+        assertNull(copyExpenses.first().linkedBookingId)
+
+        // Confirmed/external bookings MUST NOT be duplicated onto the copied trip
+        assertEquals(0, bookingRepository.observeTripBookings(copiedTrip.id).first().size)
+        assertEquals(1, bookingRepository.observeTripBookings(trip.id).first().size)
+        // Original trip remains untouched
+        assertEquals(2, tripRepository.getDestinationsSync(trip.id).size)
+        assertEquals(3, tripRepository.getDaysSync(trip.id).size)
+        assertEquals(2, tripRepository.getItemsSync(trip.id).size)
+    }
+
+    @Test
+    fun `duplicateTripGraph rolls back entire copy atomically when child insert fails`() = runTest {
+        val failedCopyId = "atomic-rollback-trip-id"
+        var threw = false
+        try {
+            db.tripDao().duplicateTripGraph(
+                trip = TripEntity(
+                    id = failedCopyId,
+                    name = "Rollback Trip",
+                    startDateIso = "2026-12-20",
+                    endDateIso = "2026-12-21",
+                    adults = 2,
+                    children = 0,
+                    totalBudget = 5000.0,
+                    currency = "EGP",
+                    preferences = "",
+                    notes = "",
+                    coverImageUri = null,
+                    isArchived = false,
+                    createdAtEpochMs = 1L,
+                    updatedAtEpochMs = 1L
+                ),
+                destinations = listOf(
+                    TripDestinationEntity("dest-rb-1", failedCopyId, "Cairo", null, null, 0)
+                ),
+                days = listOf(
+                    TripDayEntity("day-rb-1", failedCopyId, 1, "2026-12-20", "Day 1")
+                ),
+                items = listOf(
+                    // Violates FOREIGN KEY(dayId) REFERENCES trip_days(id) inside the @Transaction
+                    ItineraryItemEntity(
+                        id = "item-rb-1",
+                        tripId = failedCopyId,
+                        dayId = "non-existent-day-id",
+                        title = "Invalid FK Item",
+                        type = "ACTIVITY",
+                        startTimeMinutes = null,
+                        endTimeMinutes = null,
+                        latitude = null,
+                        longitude = null,
+                        address = null,
+                        meetingPoint = null,
+                        openingHours = null,
+                        notes = "",
+                        estimatedCost = null,
+                        currency = "EGP",
+                        providerId = null,
+                        externalPlaceId = null,
+                        sortOrder = 0,
+                        origin = "USER_REPORTED"
+                    )
+                ),
+                notes = listOf(TravelNoteEntity("note-rb-1", failedCopyId, "T", "C", 1L)),
+                expenses = listOf(TripExpenseEntity("exp-rb-1", failedCopyId, "E", "OTHER", "ESTIMATED", 100.0, "EGP", null, "", 1L))
+            )
+        } catch (_: SQLiteConstraintException) {
+            threw = true
+        }
+        assertTrue("Expected SQLiteConstraintException on FK failure", threw)
+        // Verify full rollback: neither parent trip nor destinations/days/notes/expenses persisted
+        assertNull(tripRepository.getTripByIdSync(failedCopyId))
+        assertEquals(0, tripRepository.getDestinationsSync(failedCopyId).size)
+        assertEquals(0, tripRepository.getDaysSync(failedCopyId).size)
+        assertEquals(0, tripRepository.getNotesSync(failedCopyId).size)
+        assertEquals(0, tripRepository.getExpensesSync(failedCopyId).size)
+    }
+
+    @Test
+    fun `booking repository handles concurrent duplicate idempotencyKey and blocks user-reported verification`() = runBlocking {
+        val trip = tripRepository.createTrip("Aswan Cruise", listOf("Aswan"), "2026-12-28", "2026-12-30", 2, 0, 15000.0, "EGP", "", "")
+        val sharedKey = "concurrent-race-key-99"
+
+        val results = (1..6).map {
+            async(Dispatchers.Default) {
+                bookingRepository.recordExternalBooking(
+                    tripId = trip.id,
+                    title = "Old Cataract Hotel",
+                    itemType = ItineraryItemType.ACCOMMODATION,
+                    providerName = "Booking.com",
+                    confirmationReference = "USER-REF-42",
+                    amount = 8500.0,
+                    currency = "EGP",
+                    checkInOrStartIso = "2026-12-28",
+                    checkOutOrEndIso = "2026-12-30",
+                    externalUrl = "https://www.booking.com",
+                    idempotencyKey = sharedKey
+                )
+            }
+        }.awaitAll()
+
+        assertTrue(results.all { it.isSuccess })
+        val distinctIds = results.map { it.getOrThrow().id }.toSet()
+        assertEquals(1, distinctIds.size)
+        val saved = results.first().getOrThrow()
+        assertEquals(BookingKind.EXTERNAL_USER_REPORTED, saved.kind)
+        assertTrue(!saved.isProviderVerified)
+        assertTrue(saved.provenanceLabel(false).contains("User-reported"))
+        assertEquals(1, bookingRepository.observeTripBookings(trip.id).first().size)
+
+        // External user-reported records cannot be promoted to provider-verified
+        val verifyAttempt = bookingRepository.markProviderVerified(saved.id, "FAKE-PROVIDER-ID")
+        assertTrue(verifyAttempt.isFailure)
+
+        // Blank title or negative amount are rejected
+        assertTrue(
+            bookingRepository.recordExternalBooking(
+                tripId = trip.id,
+                title = "   ",
+                itemType = ItineraryItemType.ACCOMMODATION,
+                providerName = "Booking.com",
+                confirmationReference = "R1",
+                amount = 100.0,
+                currency = "EGP",
+                checkInOrStartIso = null,
+                checkOutOrEndIso = null,
+                externalUrl = null
+            ).isFailure
+        )
+        assertTrue(
+            bookingRepository.recordExternalBooking(
+                tripId = trip.id,
+                title = "Valid Hotel",
+                itemType = ItineraryItemType.ACCOMMODATION,
+                providerName = "Booking.com",
+                confirmationReference = "R1",
+                amount = -50.0,
+                currency = "EGP",
+                checkInOrStartIso = null,
+                checkOutOrEndIso = null,
+                externalUrl = null
+            ).isFailure
+        )
     }
 
     @Test

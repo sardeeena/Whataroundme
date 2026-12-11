@@ -194,7 +194,7 @@ class StayViewModel(
                 externalUrl = getPartnerUrl(property),
                 notes = "Recorded manually by user after external partner booking."
             ).onSuccess {
-                _uiState.update { it.copy(bookingSavedMessage = "External booking saved as user-reported.") }
+                _uiState.update { it.copy(bookingSavedMessage = "External booking saved as user-reported (unverified).") }
             }
         }
     }

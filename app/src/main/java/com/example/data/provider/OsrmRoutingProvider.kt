@@ -42,9 +42,13 @@ class OsrmRoutingProvider(
                     if (routes == null || routes.length() == 0) {
                         return@withContext Result.success(buildEstimatedFallback(waypoints))
                     }
-                    val route = routes.getJSONObject(0)
-                    val distance = route.optDouble("distance", 0.0)
-                    val duration = route.optDouble("duration", 0.0)
+                    val route = routes.optJSONObject(0)
+                        ?: return@withContext Result.success(buildEstimatedFallback(waypoints))
+                    val distance = route.optDouble("distance", Double.NaN)
+                    val duration = route.optDouble("duration", Double.NaN)
+                    if (distance.isNaN() || distance <= 0.0 || duration.isNaN() || duration < 0.0) {
+                        return@withContext Result.success(buildEstimatedFallback(waypoints))
+                    }
                     val geometry = route.optJSONObject("geometry")
                     val coords = geometry?.optJSONArray("coordinates")
                     val points = buildList {
@@ -52,7 +56,11 @@ class OsrmRoutingProvider(
                             for (i in 0 until coords.length()) {
                                 val pair = coords.optJSONArray(i) ?: continue
                                 if (pair.length() >= 2) {
-                                    add(GeoPoint(pair.getDouble(1), pair.getDouble(0)))
+                                    val lon = pair.optDouble(0, Double.NaN)
+                                    val lat = pair.optDouble(1, Double.NaN)
+                                    if (!lat.isNaN() && !lon.isNaN() && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                                        add(GeoPoint(lat, lon))
+                                    }
                                 }
                             }
                         }
