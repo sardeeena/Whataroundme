@@ -773,5 +773,48 @@ class DatabaseAndRepositoryTest {
         assertThrowsIAE { tripRepository.addCompanion(validTrip.id, "   ", false) }
         assertThrowsIAE { tripRepository.addNote(validTrip.id, "   ", "   ") }
     }
-}
 
+    @Test
+    fun `travel notes and companions can be updated without changing their identity or trip ownership`() = runTest {
+        val trip = tripRepository.createTrip(
+            name = "Edit CRUD",
+            destinationNames = listOf("Hurghada"),
+            startDateIso = "2026-12-20",
+            endDateIso = "2026-12-21",
+            adults = 2,
+            children = 0,
+            totalBudget = 1000.0,
+            currency = "EGP",
+            preferences = "",
+            notes = ""
+        )
+        val note = tripRepository.addNote(trip.id, "Before", "Original note")
+        val updatedNote = tripRepository.updateNote(note.copy(title = "  After  ", content = "  Updated note  "))
+        assertEquals(note.id, updatedNote.id)
+        assertEquals(trip.id, updatedNote.tripId)
+        assertEquals("After", updatedNote.title)
+        assertEquals("Updated note", updatedNote.content)
+        assertEquals(updatedNote, tripRepository.getNotesSync(trip.id).single())
+
+        val companion = tripRepository.addCompanion(trip.id, "  Alex  ", false)
+        val updatedCompanion = tripRepository.updateCompanion(companion.copy(name = "  Sam  ", isChild = true))
+        assertEquals(companion.id, updatedCompanion.id)
+        assertEquals(trip.id, updatedCompanion.tripId)
+        assertEquals("Sam", updatedCompanion.name)
+        assertTrue(updatedCompanion.isChild)
+        assertEquals(updatedCompanion, tripRepository.getCompanionsSync(trip.id).single())
+
+        try {
+            tripRepository.updateNote(note.copy(title = " ", content = " "))
+            throw AssertionError("Blank note update should be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected validation.
+        }
+        try {
+            tripRepository.updateCompanion(companion.copy(name = " "))
+            throw AssertionError("Blank companion update should be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected validation.
+        }
+    }
+}
