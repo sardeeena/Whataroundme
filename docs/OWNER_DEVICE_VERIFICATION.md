@@ -30,8 +30,10 @@
 
 ---
 
-## Manual GitHub Push & CI Check
+## GitHub CI Status and Firebase Setup
 
-1. Export/download the project from AI Studio (verifying `app/google-services.json`, `app/src/main/res/values/firebase_applet_config.xml`, and `.github/workflows/android-ci.yml` are present).
-2. Review diffs locally, commit, and push manually to `https://github.com/sardeeena/Whataroundme`.
-3. Confirm the **Android CI** workflow in GitHub Actions completes `testDebugUnitTest`, `lintDebug`, and `assembleDebug` cleanly.
+- M8.2 is already pushed to GitHub `main`.
+- Android CI run [48830410032](https://github.com/sardeeena/Whataroundme/actions/runs/48830410032) completed successfully: JVM/Robolectric tests, lint, debug APK assembly, and instrumentation-test compilation all passed.
+- Instrumentation tests were compiled, not executed on an emulator. Run `./gradlew :app:connectedDebugAndroidTest` on a configured emulator/device.
+- The public repository does not contain `app/google-services.json`. Add repository secret `FIREBASE_GOOGLE_SERVICES_JSON_BASE64` containing the base64-encoded JSON file. The workflow writes it only into the runner workspace and validates JSON syntax. Do not commit App Check debug tokens or production signing keys.
+- Release signing still requires the owner's genuine upload keystore and `KEYSTORE_PATH`, `STORE_PASSWORD`, and `KEY_PASSWORD` secrets.
