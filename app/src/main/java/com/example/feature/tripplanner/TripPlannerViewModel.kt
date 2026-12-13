@@ -297,6 +297,10 @@ class TripPlannerViewModel(
         launchSafe("Failed to save travel note.") { tripRepository.addNote(tripId, title, content) }
     }
 
+    fun updateNote(note: TravelNote) {
+        launchSafe("Failed to update travel note.") { tripRepository.updateNote(note) }
+    }
+
     fun deleteNote(noteId: String) {
         launchSafe("Failed to delete travel note.") { tripRepository.deleteNote(noteId) }
     }
@@ -305,6 +309,10 @@ class TripPlannerViewModel(
         launchSafe("Failed to add travel companion.") {
             tripRepository.addCompanion(tripId, name, isChild)
         }
+    }
+
+    fun updateCompanion(companion: TravelCompanion) {
+        launchSafe("Failed to update travel companion.") { tripRepository.updateCompanion(companion) }
     }
 
     fun deleteCompanion(companionId: String) {

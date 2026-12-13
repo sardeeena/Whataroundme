@@ -337,6 +337,19 @@ class TripRepository(private val tripDao: TripDao) {
         return note
     }
 
+    suspend fun updateNote(note: TravelNote): TravelNote {
+        val cleanTitle = note.title.trim()
+        val cleanContent = note.content.trim()
+        require(cleanTitle.isNotBlank() || cleanContent.isNotBlank()) { "Note title or content must not be blank" }
+        val updated = note.copy(
+            title = cleanTitle.ifBlank { cleanContent.take(36) },
+            content = cleanContent,
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+        tripDao.updateNote(updated.toEntity())
+        return updated
+    }
+
     suspend fun deleteNote(noteId: String) = tripDao.deleteNote(noteId)
 
     suspend fun addCompanion(tripId: String, name: String, isChild: Boolean): TravelCompanion {
@@ -350,6 +363,14 @@ class TripRepository(private val tripDao: TripDao) {
         )
         tripDao.insertCompanion(companion.toEntity())
         return companion
+    }
+
+    suspend fun updateCompanion(companion: TravelCompanion): TravelCompanion {
+        val cleanName = companion.name.trim()
+        require(cleanName.isNotBlank()) { "Companion name must not be blank" }
+        val updated = companion.copy(name = cleanName)
+        tripDao.updateCompanion(updated.toEntity())
+        return updated
     }
 
     suspend fun deleteCompanion(companionId: String) = tripDao.deleteCompanion(companionId)

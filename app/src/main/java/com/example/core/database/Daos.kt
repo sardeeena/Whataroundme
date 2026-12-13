@@ -104,6 +104,9 @@ interface TripDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNotes(notes: List<TravelNoteEntity>)
 
+    @Update
+    suspend fun updateNote(note: TravelNoteEntity)
+
     @Query("DELETE FROM travel_notes WHERE id = :noteId")
     suspend fun deleteNote(noteId: String)
 
@@ -118,6 +121,9 @@ interface TripDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCompanions(companions: List<TravelCompanionEntity>)
+
+    @Update
+    suspend fun updateCompanion(companion: TravelCompanionEntity)
 
     @Query("DELETE FROM travel_companions WHERE id = :companionId")
     suspend fun deleteCompanion(companionId: String)

@@ -36,6 +36,8 @@ import com.example.core.model.ExpenseKind
 import com.example.core.model.ItineraryItem
 import com.example.core.model.ItineraryItemType
 import com.example.core.model.Trip
+import com.example.core.model.TravelNote
+import com.example.core.model.TravelCompanion
 
 @Composable
 fun TripEditorDialog(
@@ -500,18 +502,19 @@ fun AddExpenseDialog(
 
 @Composable
 fun AddNoteDialog(
+    initialNote: TravelNote? = null,
     onDismiss: () -> Unit,
     onAdd: (title: String, content: String) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
+    var title by remember(initialNote?.id) { mutableStateOf(initialNote?.title.orEmpty()) }
+    var content by remember(initialNote?.id) { mutableStateOf(initialNote?.content.orEmpty()) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val requiredNoteError = stringResource(R.string.validation_required_note)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.trip_notes_add)) },
+        title = { Text(stringResource(if (initialNote == null) R.string.trip_notes_add else R.string.action_edit)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -559,18 +562,19 @@ fun AddNoteDialog(
 
 @Composable
 fun AddCompanionDialog(
+    initialCompanion: TravelCompanion? = null,
     onDismiss: () -> Unit,
     onAdd: (name: String, isChild: Boolean) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var isChild by remember { mutableStateOf(false) }
+    var name by remember(initialCompanion?.id) { mutableStateOf(initialCompanion?.name.orEmpty()) }
+    var isChild by remember(initialCompanion?.id) { mutableStateOf(initialCompanion?.isChild ?: false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val requiredNameError = stringResource(R.string.validation_required_name)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.trip_companions_add)) },
+        title = { Text(stringResource(if (initialCompanion == null) R.string.trip_companions_add else R.string.action_edit)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
