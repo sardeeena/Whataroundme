@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -76,6 +75,7 @@ import com.example.core.design.CoralError
 import com.example.core.design.DataOriginBadge
 import com.example.core.design.EmeraldStatus
 import com.example.core.design.HonestDisclosureBanner
+import com.example.core.design.LocalizedAlertDialog
 import com.example.core.maps.MapMarker
 import com.example.core.maps.MapRepository
 import com.example.core.maps.WhatAroundMeMapView
@@ -130,8 +130,10 @@ fun TripDetailScreen(
     var bookingPendingCancel by remember { mutableStateOf<Booking?>(null) }
     var bookingPendingDelete by remember { mutableStateOf<Booking?>(null) }
     var showAddNoteDialog by remember { mutableStateOf(false) }
+    var noteToEdit by remember { mutableStateOf<TravelNote?>(null) }
     var notePendingDelete by remember { mutableStateOf<TravelNote?>(null) }
     var showAddCompanionDialog by remember { mutableStateOf(false) }
+    var companionToEdit by remember { mutableStateOf<TravelCompanion?>(null) }
     var companionPendingDelete by remember { mutableStateOf<TravelCompanion?>(null) }
     var showWholeTripMap by remember { mutableStateOf(false) }
 
@@ -305,8 +307,10 @@ fun TripDetailScreen(
                     trip = trip,
                     bundle = bundle,
                     onAddCompanion = { showAddCompanionDialog = true },
+                    onEditCompanion = { companionToEdit = it },
                     onDeleteCompanion = { companionPendingDelete = it },
                     onAddNote = { showAddNoteDialog = true },
+                    onEditNote = { noteToEdit = it },
                     onDeleteNote = { notePendingDelete = it }
                 )
             }
@@ -386,7 +390,7 @@ fun TripDetailScreen(
     }
 
     itemToMoveDay?.let { item ->
-        AlertDialog(
+        LocalizedAlertDialog(
             onDismissRequest = { itemToMoveDay = null },
             title = { Text(stringResource(R.string.trip_move_to_day_title, item.title)) },
             text = {
@@ -433,12 +437,44 @@ fun TripDetailScreen(
         )
     }
 
+    noteToEdit?.let { target ->
+        AddNoteDialog(
+            initialNote = target,
+            onDismiss = { noteToEdit = null },
+            onAdd = { title, content ->
+                viewModel.updateNote(
+                    target.copy(
+                        title = title,
+                        content = content
+                    )
+                )
+                noteToEdit = null
+            }
+        )
+    }
+
     if (showAddCompanionDialog) {
         AddCompanionDialog(
             onDismiss = { showAddCompanionDialog = false },
             onAdd = { name, isChild ->
                 viewModel.addCompanion(trip.id, name, isChild)
                 showAddCompanionDialog = false
+            }
+        )
+    }
+
+    companionToEdit?.let { target ->
+        AddCompanionDialog(
+            initialCompanion = target,
+            onDismiss = { companionToEdit = null },
+            onAdd = { name, isChild ->
+                viewModel.updateCompanion(
+                    target.copy(
+                        name = name,
+                        isChild = isChild
+                    )
+                )
+                companionToEdit = null
             }
         )
     }
@@ -538,7 +574,7 @@ private fun ConfirmActionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(message) },
@@ -894,8 +930,10 @@ private fun NotesAndCompanionsTabContent(
     trip: com.example.core.model.Trip,
     bundle: TripDetailBundle,
     onAddCompanion: () -> Unit,
+    onEditCompanion: (TravelCompanion) -> Unit,
     onDeleteCompanion: (TravelCompanion) -> Unit,
     onAddNote: () -> Unit,
+    onEditNote: (TravelNote) -> Unit,
     onDeleteNote: (TravelNote) -> Unit
 ) {
     LazyColumn(
@@ -994,8 +1032,27 @@ private fun NotesAndCompanionsTabContent(
                                 )
                             }
                         }
-                        IconButton(onClick = { onDeleteCompanion(companion) }) {
-                            Icon(Icons.Outlined.Delete, stringResource(R.string.action_delete), modifier = Modifier.size(18.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onEditCompanion(companion) },
+                                modifier = Modifier.testTag("edit_companion_${companion.id}")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Edit,
+                                    contentDescription = stringResource(R.string.action_edit),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteCompanion(companion) },
+                                modifier = Modifier.testTag("delete_companion_${companion.id}")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = stringResource(R.string.action_delete),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1070,11 +1127,27 @@ private fun NotesAndCompanionsTabContent(
                                 }
                             }
                         }
-                        IconButton(
-                            onClick = { onDeleteNote(note) },
-                            modifier = Modifier.testTag("delete_note_${note.id}")
-                        ) {
-                            Icon(Icons.Outlined.Delete, stringResource(R.string.action_delete), modifier = Modifier.size(18.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onEditNote(note) },
+                                modifier = Modifier.testTag("edit_note_${note.id}")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Edit,
+                                    contentDescription = stringResource(R.string.action_edit),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteNote(note) },
+                                modifier = Modifier.testTag("delete_note_${note.id}")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = stringResource(R.string.action_delete),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }

@@ -25,7 +25,6 @@ import androidx.compose.material.icons.outlined.Luggage
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -60,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.common.CurrencyFormatter
 import com.example.core.design.EmptyStatePanel
+import com.example.core.design.LocalizedAlertDialog
 import com.example.core.model.AppLanguage
 import com.example.core.common.DateUtils
 import com.example.core.model.Trip
@@ -198,7 +198,7 @@ fun TripsScreen(
     }
 
     tripPendingDelete?.let { target ->
-        AlertDialog(
+        LocalizedAlertDialog(
             onDismissRequest = { tripPendingDelete = null },
             title = { Text(stringResource(R.string.action_delete)) },
             text = { Text(stringResource(R.string.trips_delete_confirm, target.name)) },

@@ -15,15 +15,20 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.model.AppLanguage
@@ -169,4 +174,38 @@ fun EmptyStatePanel(
             }
         }
     }
+}
+
+@Composable
+fun LocalizedAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: @Composable (() -> Unit)? = null,
+    icon: @Composable (() -> Unit)? = null,
+    title: @Composable (() -> Unit)? = null,
+    text: @Composable (() -> Unit)? = null
+) {
+    val localizedContext = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val layoutDirection = LocalLayoutDirection.current
+    @Composable
+    fun LocalizedSlot(content: @Composable () -> Unit) {
+        CompositionLocalProvider(
+            LocalContext provides localizedContext,
+            LocalConfiguration provides configuration,
+            LocalLayoutDirection provides layoutDirection
+        ) {
+            content()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        confirmButton = { LocalizedSlot(confirmButton) },
+        modifier = modifier,
+        dismissButton = dismissButton?.let { btn -> { LocalizedSlot(btn) } },
+        icon = icon?.let { ic -> { LocalizedSlot(ic) } },
+        title = title?.let { t -> { LocalizedSlot(t) } },
+        text = text?.let { body -> { LocalizedSlot(body) } }
+    )
 }

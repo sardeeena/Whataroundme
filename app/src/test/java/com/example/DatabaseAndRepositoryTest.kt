@@ -817,4 +817,90 @@ class DatabaseAndRepositoryTest {
             // Expected validation.
         }
     }
+
+    @Test
+    fun `edited travel notes and companions survive database close and reopen without changing trip ownership`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "restart-persistence-crud-test.db"
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        if (dbFile.exists()) dbFile.delete()
+
+        val firstDb = Room.databaseBuilder(context, WhatAroundMeDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        val noteId: String
+        val companionId: String
+        val tripAId: String
+        val tripBId: String
+
+        try {
+            val repo1 = TripRepository(firstDb.tripDao())
+            val tripA = repo1.createTrip(
+                name = "Trip A",
+                destinationNames = listOf("Hurghada"),
+                startDateIso = "2026-12-20",
+                endDateIso = "2026-12-22",
+                adults = 2,
+                children = 0,
+                totalBudget = 12_000.0,
+                currency = "EGP",
+                preferences = "",
+                notes = ""
+            )
+            val tripB = repo1.createTrip(
+                name = "Trip B",
+                destinationNames = listOf("Cairo"),
+                startDateIso = "2026-12-25",
+                endDateIso = "2026-12-26",
+                adults = 1,
+                children = 0,
+                totalBudget = 4_000.0,
+                currency = "EGP",
+                preferences = "",
+                notes = ""
+            )
+            tripAId = tripA.id
+            tripBId = tripB.id
+
+            val note = repo1.addNote(tripAId, "Initial Title", "Initial Details")
+            val companion = repo1.addCompanion(tripAId, "Omar", isChild = false)
+            noteId = note.id
+            companionId = companion.id
+
+            repo1.updateNote(note.copy(title = "Edited Title", content = "Edited Details"))
+            repo1.updateCompanion(companion.copy(name = "Omar Jr", isChild = true))
+        } finally {
+            firstDb.close()
+        }
+
+        val reopenedDb = Room.databaseBuilder(context, WhatAroundMeDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo2 = TripRepository(reopenedDb.tripDao())
+            val persistedNotesA = repo2.getNotesSync(tripAId)
+            val persistedCompanionsA = repo2.getCompanionsSync(tripAId)
+            val persistedNotesB = repo2.getNotesSync(tripBId)
+            val persistedCompanionsB = repo2.getCompanionsSync(tripBId)
+
+            assertEquals(1, persistedNotesA.size)
+            assertEquals(noteId, persistedNotesA.single().id)
+            assertEquals(tripAId, persistedNotesA.single().tripId)
+            assertEquals("Edited Title", persistedNotesA.single().title)
+            assertEquals("Edited Details", persistedNotesA.single().content)
+
+            assertEquals(1, persistedCompanionsA.size)
+            assertEquals(companionId, persistedCompanionsA.single().id)
+            assertEquals(tripAId, persistedCompanionsA.single().tripId)
+            assertEquals("Omar Jr", persistedCompanionsA.single().name)
+            assertTrue(persistedCompanionsA.single().isChild)
+
+            assertTrue(persistedNotesB.isEmpty())
+            assertTrue(persistedCompanionsB.isEmpty())
+        } finally {
+            reopenedDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
 }

@@ -7,12 +7,12 @@
 | Primary Model | `gemini-4-hydrogen` | `ThinkingLevel.LOW` | `25,000 ms` |
 | Failover Model | `gemini-3.5-flash-lite` | `ThinkingLevel.MINIMAL` | `35,000 ms` |
 
-1. **Runtime Availability Preflight (M8.1)**:
-   - Before instantiating `Firebase.ai` models, `AiTravelAssistantRepository.processPrompt()` inspects `FirebaseRuntimeRegistry.status.value` (`firebaseStatusProvider`).
-   - If `!status.isAiAvailable` (`UNCONFIGURED` or `INITIALIZATION_FAILED`), it emits `AssistantStreamEvent.Failed` cleanly with diagnostic context confirming core offline discovery & trip planning remain available—never crashing on an uninitialized `FirebaseApp` or fabricating responses.
+1. **Runtime Availability Preflight**:
+   - Before instantiating `Firebase.ai` models lazily (`by lazy`), `AiTravelAssistantRepository.processPrompt()` inspects `FirebaseRuntimeRegistry.status.value` (`firebaseStatusProvider`).
+   - If `!status.isAiAvailable` (`UNCONFIGURED` or `INITIALIZATION_FAILED`), it emits `AssistantStreamEvent.Failed` cleanly with diagnostic context confirming core offline discovery and trip planning remain available—never crashing on an uninitialized `FirebaseApp` or fabricating responses.
 2. **Tool-Dispatch Planning Stage (`plannerSchema`)**:
-   - Sends user prompt + active trip summary + preferred currency to Gemini with `responseMimeType = "application/json"` matching `plannerSchema`.
-   - `parsePlannerJson(raw)` strips optional markdown code fences (` ```json ... ``` `) and guards `JSONException`, emitting `AssistantStreamEvent.Failed` cleanly if invalid.
+   - Streams structured JSON via `generateContentStream()` matching `plannerSchema` (`Schema.obj(...)`, `responseMimeType = "application/json"`, `maxOutputTokens = 4096`).
+   - `parsePlannerJson(raw)` handles optional markdown code fences and catches `JSONException`, emitting `AssistantStreamEvent.Failed` cleanly if unreadable.
 3. **Real Tool Execution Stage**:
    - Executes real discovery/planning repositories: `PlaceRepository`, `StayRepository`, `ExperienceRepository`, `RoutingProvider`, and `TripRepository`.
 4. **Grounded Streaming Synthesis Stage**:
@@ -24,18 +24,21 @@
 
 ## Firebase App Check Initialization (`AppCheckInitializer.kt`)
 
-`configureAppCheck(this, intent)` executes first in `MainActivity.onCreate(savedInstanceState)` **before** `AppContainer`, `setContent`, ViewModels, or `Firebase.ai`:
+`configureAppCheck(this, intent)` executes first in `MainActivity.onCreate(savedInstanceState)` **before** `AppContainer`, `setContent`, ViewModels, or `Firebase.ai` (never in an `Application` subclass):
 
 - **Debug Variants (`isDebugBuild == true`)**:
   - Reads `FIREBASE_APPCHECK_DEBUG_TOKEN` from launch `Intent` extras, writes `DEBUG_SECRET` synchronously via `.commit()` (`@SuppressLint("ApplySharedPref")`) without logging the token string, and installs `DebugAppCheckProviderFactory`.
-  - No debug token is ever committed in source or packaged into `BuildConfig` (`ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")`).
+  - No debug token is ever committed in source or packaged into `BuildConfig` (`ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")`), and `sharedpref` is excluded from `backup_rules.xml` / `data_extraction_rules.xml`.
 - **Release Variants (`isDebugBuild == false`)**:
   - Ignores `FIREBASE_APPCHECK_DEBUG_TOKEN` intent extras completely and **never** installs `DebugAppCheckProviderFactory`.
-  - Resolves `recaptcha_site_key` (`app/src/main/res/values/firebase_applet_config.xml`) via `resolveOptionalStringResource()` and installs `RecaptchaAppCheckProviderFactory`. If missing/blank, logs `Log.e`, sets `FirebaseAvailabilityState.INITIALIZATION_FAILED`, and keeps `isAiAvailable = false`.
+  - Resolves `recaptcha_site_key` (`app/src/main/res/values/firebase_applet_config.xml`, currently `6Ld_ykQuAAAAAPTBf1CL5lPi-aOB-6wclA41p9GU`) via `resolveOptionalStringResource()` and installs `RecaptchaAppCheckProviderFactory`. If missing or blank, logs `Log.e`, sets `FirebaseAvailabilityState.INITIALIZATION_FAILED`, and keeps `isAiAvailable = false`.
 
 ---
 
 ## Verification Boundary
 
-- **Verified in Container (JVM/Robolectric)**: Model configuration & schema compilation, `parsePlannerJson` fenced/malformed JSON handling, `executeConfirmedAction` persistence, `UNCONFIGURED` / missing release key fail-closed state transitions, `DefaultProviderStatusCatalog` accuracy, and `TravelAssistantScreen` unavailable banner rendering.
-- **Requires Owner Device**: Live Firebase App Check token exchange and end-to-end streaming inference against Firebase Project `gen-lang-client-0012315062` (marked **PARTIAL** until completed per `docs/OWNER_DEVICE_VERIFICATION.md`).
+- **VERIFIED in Container (JVM/Robolectric)**: Model configuration & schema compilation (`gemini-4-hydrogen` / `gemini-3.5-flash-lite`), `parsePlannerJson` fenced/malformed JSON handling, `executeConfirmedAction` persistence, `UNCONFIGURED` / missing release key fail-closed state transitions, `DefaultProviderStatusCatalog` accuracy, and `TravelAssistantScreen` unavailable banner rendering.
+- **BLOCKED (Requires Firebase/GCP Console & Owner Device)**:
+  - Verifying in Google Cloud Console & Firebase Console (`gen-lang-client-0012315062`) that `6Ld_ykQuAAAAAPTBf1CL5lPi-aOB-6wclA41p9GU` is active, restricted to `com.aistudio.whataroundme.kmtwqa`, and bound in App Check.
+  - Registering device debug tokens and executing live App Check token exchange + end-to-end Gemini streaming inference on a Play-enabled device/emulator (see `docs/OWNER_DEVICE_VERIFICATION.md`).
+  - App Check must **not** be treated as production-ready or switched to enforcement until those console and device checks pass.

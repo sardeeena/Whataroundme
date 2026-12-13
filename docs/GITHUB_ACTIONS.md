@@ -4,40 +4,46 @@
 
 - **Path**: `.github/workflows/android-ci.yml`
 - **Triggers**: `push` and `pull_request` on `main` / `master`, plus manual `workflow_dispatch`.
-- **Execution Ownership**: The repository owner handles GitHub commits and pushes manually outside AI Studio. **This workflow has NOT executed automatically from AI Studio**—it runs on GitHub Actions only after the owner exports/downloads this project and manually pushes the files to GitHub.
+- **Execution Ownership**: The repository owner manages GitHub commits, secrets, and remote workflow runs outside AI Studio.
 
 ---
 
-## M8.1 / M8.1.1 Root Cause & Fix (`Failed to find package 'tools'` and multiline parsing)
+## Historical SDK Setup Fix (M8.1 / M8.1.1)
 
 - **Run #1 Failure**: `android-actions/setup-android@v3` without explicit SDK `packages` requested the obsolete `tools` package.
-- **Run #2/#3 Failure**: `android-actions/setup-android@v4` splits `packages` by spaces, so a YAML multiline block was parsed as a single token `"platform-tools\nplatforms;android-36.1\nbuild-tools;36.0.0"`.
-- **Verified Workflow Configuration**: Uses `android-actions/setup-android@v4` with single-line `packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'`.
+- **Run #2/#3 Failure**: `android-actions/setup-android@v4` splits `packages` by spaces, so a YAML multiline block was parsed as one argument.
+- **Current Workflow Configuration**: Uses `android-actions/setup-android@v4` with single-line `packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'`.
 
 ---
 
 ## Job Specification (`build-test-lint`)
 
-Runs on `ubuntu-latest` with zero required private GitHub Secrets:
+Runs on `ubuntu-latest`:
 
 1. `actions/checkout@v4`
 2. `actions/setup-java@v4` (`temurin` JDK `21`)
 3. `android-actions/setup-android@v4` (`packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'`)
-4. `chmod +x ./gradlew`
-5. `gradle/actions/setup-gradle@v4`
+4. **Provision and validate Firebase Android configuration (optional secret)**:
+   - Reads `FIREBASE_GOOGLE_SERVICES_JSON_BASE64` strictly from an environment variable (never inside a GitHub Actions `if:` expression and never printed to logs).
+   - When set, decodes and validates JSON syntax, `project_id` (`gen-lang-client-0012315062`), `project_number` (`138743188778`), Android `package_name` (`com.aistudio.whataroundme.kmtwqa`), and `mobilesdk_app_id` (`1:138743188778:android:3453c9641a96efc7c22253`) **before** writing `app/google-services.json`, failing immediately on any mismatch.
+   - When unset, logs a clear notice that CI is continuing with debug-only configuration and Firebase-backed release verification will be skipped/blocked.
+5. `chmod +x ./gradlew` and `gradle/actions/setup-gradle@v4`
 6. `./gradlew :app:testDebugUnitTest --stacktrace` (JVM + Robolectric tests)
-7. `./gradlew :app:compileDebugAndroidTestKotlin --stacktrace` (verifies `androidTest` instrumentation sources compile cleanly)
-8. `./gradlew :app:lintDebug --stacktrace` (Android Lint)
-9. `./gradlew :app:assembleDebug --stacktrace` (Debug APK assembly)
-10. Artifact uploads (`actions/upload-artifact@v4`):
-    - `test-results-debug` (`if: always()` — preserves failure logs)
-    - `lint-report-debug` (`if: always()` — preserves lint HTML report)
-    - `app-debug-apk` (`if: success()` — uploaded only when all checks succeed)
+7. `./gradlew :app:lintDebug --stacktrace` (Android Lint)
+8. Generate CI `debug.keystore` if absent, then `./gradlew :app:assembleDebug --stacktrace`
+9. `./gradlew :app:compileDebugAndroidTestKotlin --stacktrace`
+10. **Verify release Google Services & R8 (when `app/google-services.json` is present)**:
+    - Runs `./gradlew :app:processReleaseGoogleServices :app:minifyReleaseWithR8 --stacktrace` when `app/google-services.json` exists; otherwise explicitly logs that Firebase-backed release verification was skipped/blocked.
+11. **Cleanup (`if: always()`)**: Removes secret-derived `app/google-services.json` so generated credentials are never persisted or committed.
+12. Artifact uploads (`actions/upload-artifact@v4`):
+    - `test-results-debug` (`if: always()`)
+    - `lint-report-debug` (`if: always()`)
+    - `app-debug-apk` (`if: success()`)
 
 ---
 
-## Secret & Firebase Considerations for Manual Owner Push
+## Secret & Firebase Rules for GitHub
 
-- Ensure `app/google-services.json` and `app/src/main/res/values/firebase_applet_config.xml` from the exported AI Studio archive are included when committing to GitHub (`/.gitignore` does **not** ignore them).
-- Even in offline/derivative forks lacking `app/google-services.json`, debug CI tasks (`testDebugUnitTest`, `compileDebugAndroidTestKotlin`, `lintDebug`, `assembleDebug`) succeed cleanly with `MissingGoogleServicesStrategy.WARN`, whereas release/bundle builds intentionally fail fast (`MissingGoogleServicesStrategy.ERROR`).
-- Release signing secrets (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`) are not required for debug CI (`assembleDebug` uses `debug.keystore`).
+- Keep `app/google-services.json` untracked in the public GitHub repository; supply it to CI via the `FIREBASE_GOOGLE_SERVICES_JSON_BASE64` Actions secret.
+- **Never** commit `google-services.json`, service-account JSON files, `.env` secrets, App Check debug tokens, or production keystores.
+- Release APK/AAB signing still requires owner-supplied `KEYSTORE_PATH`, `STORE_PASSWORD`, and `KEY_PASSWORD` secrets outside debug CI.

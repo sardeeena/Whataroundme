@@ -8,8 +8,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.common.DateUtils
+import com.example.core.design.LocalizedAlertDialog
 import com.example.core.model.AppLanguage
 import com.example.core.model.ExpenseCategory
 import com.example.core.model.ExpenseKind
@@ -92,7 +94,7 @@ fun TripEditorDialog(
     val invalidDatesError = stringResource(R.string.validation_invalid_dates)
     val invalidAmountError = stringResource(R.string.validation_invalid_amount)
 
-    AlertDialog(
+    LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -302,7 +304,7 @@ fun ItineraryItemEditorDialog(
     val invalidHoursError = stringResource(R.string.validation_invalid_hours)
     val invalidAmountError = stringResource(R.string.validation_invalid_amount)
 
-    AlertDialog(
+    LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -436,11 +438,14 @@ fun AddExpenseDialog(
     val requiredNameError = stringResource(R.string.validation_required_name)
     val invalidAmountError = stringResource(R.string.validation_invalid_amount)
 
-    AlertDialog(
+    LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.trip_add_expense_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it; validationError = null },
@@ -506,17 +511,20 @@ fun AddNoteDialog(
     onDismiss: () -> Unit,
     onAdd: (title: String, content: String) -> Unit
 ) {
-    var title by remember(initialNote?.id) { mutableStateOf(initialNote?.title.orEmpty()) }
-    var content by remember(initialNote?.id) { mutableStateOf(initialNote?.content.orEmpty()) }
+    var title by remember(initialNote) { mutableStateOf(initialNote?.title.orEmpty()) }
+    var content by remember(initialNote) { mutableStateOf(initialNote?.content.orEmpty()) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val requiredNoteError = stringResource(R.string.validation_required_note)
 
-    AlertDialog(
+    LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (initialNote == null) R.string.trip_notes_add else R.string.action_edit)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it; validationError = null },
@@ -536,7 +544,12 @@ fun AddNoteDialog(
                         .testTag("note_content_input")
                 )
                 validationError?.let { err ->
-                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("note_dialog_error")
+                    )
                 }
             }
         },
@@ -555,7 +568,10 @@ fun AddNoteDialog(
             ) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_note_dialog_button")
+            ) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -566,17 +582,20 @@ fun AddCompanionDialog(
     onDismiss: () -> Unit,
     onAdd: (name: String, isChild: Boolean) -> Unit
 ) {
-    var name by remember(initialCompanion?.id) { mutableStateOf(initialCompanion?.name.orEmpty()) }
-    var isChild by remember(initialCompanion?.id) { mutableStateOf(initialCompanion?.isChild ?: false) }
+    var name by remember(initialCompanion) { mutableStateOf(initialCompanion?.name.orEmpty()) }
+    var isChild by remember(initialCompanion) { mutableStateOf(initialCompanion?.isChild ?: false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val requiredNameError = stringResource(R.string.validation_required_name)
 
-    AlertDialog(
+    LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (initialCompanion == null) R.string.trip_companions_add else R.string.action_edit)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; validationError = null },
@@ -602,7 +621,12 @@ fun AddCompanionDialog(
                     )
                 }
                 validationError?.let { err ->
-                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("companion_dialog_error")
+                    )
                 }
             }
         },
@@ -620,7 +644,10 @@ fun AddCompanionDialog(
             ) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_companion_dialog_button")
+            ) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }

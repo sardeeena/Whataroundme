@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,6 +87,7 @@ import com.example.core.common.IntentActions
 import com.example.core.design.DataOriginBadge
 import com.example.core.design.EmptyStatePanel
 import com.example.core.design.HonestDisclosureBanner
+import com.example.core.design.LocalizedAlertDialog
 import com.example.core.maps.MapMarker
 import com.example.core.maps.MapRepository
 import com.example.core.maps.WhatAroundMeMapView
@@ -772,7 +772,7 @@ fun AddPlaceToTripDialog(
         selectedDayId = days.firstOrNull()?.id
     }
 
-    AlertDialog(
+    LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.action_add_to_trip)) },
         text = {

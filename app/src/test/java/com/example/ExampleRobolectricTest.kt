@@ -554,6 +554,232 @@ class ExampleRobolectricTest {
         }
     }
 
+    @Test
+    fun `tripDetailScreen supports note and companion add edit cancel blank validation and delete without moving trips`() {
+        val tripA = runBlocking {
+            tripRepo.createTrip(
+                name = "Aswan Voyage",
+                destinationNames = listOf("Aswan"),
+                startDateIso = "2026-12-20",
+                endDateIso = "2026-12-22",
+                adults = 2,
+                children = 0,
+                totalBudget = 16_000.0,
+                currency = "EGP",
+                preferences = "",
+                notes = ""
+            )
+        }
+        val tripB = runBlocking {
+            tripRepo.createTrip(
+                name = "Cairo Layover",
+                destinationNames = listOf("Cairo"),
+                startDateIso = "2026-12-24",
+                endDateIso = "2026-12-25",
+                adults = 1,
+                children = 0,
+                totalBudget = 4_000.0,
+                currency = "EGP",
+                preferences = "",
+                notes = ""
+            )
+        }
+        val vm = testViewModel { TripPlannerViewModel(tripRepo, bookingRepo, OsrmRoutingProvider()) }
+
+        composeTestRule.setContent {
+            WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
+                com.example.feature.tripplanner.TripDetailScreen(
+                    tripId = tripA.id,
+                    viewModel = vm,
+                    mapRepository = mapRepo,
+                    language = AppLanguage.ENGLISH,
+                    distanceUnit = DistanceUnit.KILOMETERS,
+                    isDarkTheme = true,
+                    onBack = {},
+                    onOpenAssistantForTrip = {}
+                )
+            }
+        }
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithTag("trip_tab_notes").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("trip_tab_notes").performScrollTo().performClick()
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithTag("add_companion_button").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // 1. Add companion
+        composeTestRule.onNodeWithTag("add_companion_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("companion_name_input").performTextInput("Nadia")
+        composeTestRule.onNodeWithTag("confirm_add_companion_button").performClick()
+        composeTestRule.waitUntil(5_000L) {
+            runBlocking { tripRepo.getCompanionsSync(tripA.id).any { it.name == "Nadia" } }
+        }
+        val companionId = runBlocking { tripRepo.getCompanionsSync(tripA.id).single().id }
+
+        // 2. Cancel companion editing preserves original
+        composeTestRule.onNodeWithTag("edit_companion_$companionId").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("companion_name_input").performTextReplacement("Temp Discarded")
+        composeTestRule.onNodeWithTag("companion_child_switch").performClick()
+        composeTestRule.onNodeWithTag("cancel_companion_dialog_button").performClick()
+        composeTestRule.waitForIdle()
+        val afterCancelCompanion = runBlocking { tripRepo.getCompanionsSync(tripA.id).single() }
+        assertEquals("Nadia", afterCancelCompanion.name)
+        assertEquals(false, afterCancelCompanion.isChild)
+
+        // 3. Blank companion validation keeps dialog open, then valid edit saves and preserves ID & tripId
+        composeTestRule.onNodeWithTag("edit_companion_$companionId").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("companion_name_input").performTextReplacement("   ")
+        composeTestRule.onNodeWithTag("confirm_add_companion_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("companion_dialog_error").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("companion_name_input").performTextReplacement("Nadia Ali")
+        composeTestRule.onNodeWithTag("companion_child_switch").performClick()
+        composeTestRule.onNodeWithTag("confirm_add_companion_button").performClick()
+        composeTestRule.waitUntil(5_000L) {
+            runBlocking { tripRepo.getCompanionsSync(tripA.id).any { it.name == "Nadia Ali" && it.isChild } }
+        }
+        val editedCompanion = runBlocking { tripRepo.getCompanionsSync(tripA.id).single() }
+        assertEquals(companionId, editedCompanion.id)
+        assertEquals(tripA.id, editedCompanion.tripId)
+        org.junit.Assert.assertTrue(runBlocking { tripRepo.getCompanionsSync(tripB.id).isEmpty() })
+
+        // 4. Add note
+        composeTestRule.onNodeWithTag("add_note_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("note_title_input").performTextInput("Felucca Time")
+        composeTestRule.onNodeWithTag("note_content_input").performTextInput("Meet at 16:00")
+        composeTestRule.onNodeWithTag("confirm_add_note_button").performClick()
+        composeTestRule.waitUntil(5_000L) {
+            runBlocking { tripRepo.getNotesSync(tripA.id).any { it.title == "Felucca Time" } }
+        }
+        val noteId = runBlocking { tripRepo.getNotesSync(tripA.id).single().id }
+
+        // 5. Cancel note editing preserves original
+        composeTestRule.onNodeWithTag("trip_notes_list").performScrollToNode(hasText("Felucca Time"))
+        composeTestRule.onNodeWithTag("edit_note_$noteId").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("note_title_input").performTextReplacement("Discarded Note")
+        composeTestRule.onNodeWithTag("cancel_note_dialog_button").performClick()
+        composeTestRule.waitForIdle()
+        val afterCancelNote = runBlocking { tripRepo.getNotesSync(tripA.id).single() }
+        assertEquals("Felucca Time", afterCancelNote.title)
+        assertEquals("Meet at 16:00", afterCancelNote.content)
+
+        // 6. Blank note validation keeps dialog open, then valid edit updates note with same ID & tripId
+        composeTestRule.onNodeWithTag("edit_note_$noteId").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("note_title_input").performTextReplacement("   ")
+        composeTestRule.onNodeWithTag("note_content_input").performTextReplacement("   ")
+        composeTestRule.onNodeWithTag("confirm_add_note_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("note_dialog_error").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("note_title_input").performTextReplacement("Sunset Felucca")
+        composeTestRule.onNodeWithTag("note_content_input").performTextReplacement("Meet at Elephantine Dock 16:30")
+        composeTestRule.onNodeWithTag("confirm_add_note_button").performClick()
+        composeTestRule.waitUntil(5_000L) {
+            runBlocking { tripRepo.getNotesSync(tripA.id).any { it.title == "Sunset Felucca" } }
+        }
+        val editedNote = runBlocking { tripRepo.getNotesSync(tripA.id).single() }
+        assertEquals(noteId, editedNote.id)
+        assertEquals(tripA.id, editedNote.tripId)
+        assertEquals("Meet at Elephantine Dock 16:30", editedNote.content)
+        org.junit.Assert.assertTrue(runBlocking { tripRepo.getNotesSync(tripB.id).isEmpty() })
+
+        // 7. Delete companion & note with confirmation dialogs intact
+        composeTestRule.onNodeWithTag("trip_notes_list").performScrollToNode(hasText("Nadia Ali"))
+        composeTestRule.onNodeWithTag("delete_companion_$companionId").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.trip_companion_delete_confirm, "Nadia Ali")).assertIsDisplayed()
+        composeTestRule.onNode(hasText(context.getString(R.string.action_delete)) and hasClickAction()).performClick()
+        composeTestRule.waitUntil(5_000L) {
+            runBlocking { tripRepo.getCompanionsSync(tripA.id).isEmpty() }
+        }
+
+        composeTestRule.onNodeWithTag("trip_notes_list").performScrollToNode(hasText("Sunset Felucca"))
+        composeTestRule.onNodeWithTag("delete_note_$noteId").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.trip_note_delete_confirm, "Sunset Felucca")).assertIsDisplayed()
+        composeTestRule.onNode(hasText(context.getString(R.string.action_delete)) and hasClickAction()).performClick()
+        composeTestRule.waitUntil(5_000L) {
+            runBlocking { tripRepo.getNotesSync(tripA.id).isEmpty() }
+        }
+    }
+
+    @Test
+    fun `tripDetailScreen note and companion edit controls localize in Arabic RTL`() {
+        val trip = runBlocking {
+            val created = tripRepo.createTrip(
+                name = "رحلة الأقصر",
+                destinationNames = listOf("الأقصر"),
+                startDateIso = "2026-12-20",
+                endDateIso = "2026-12-21",
+                adults = 2,
+                children = 0,
+                totalBudget = 10_000.0,
+                currency = "EGP",
+                preferences = "",
+                notes = ""
+            )
+            tripRepo.addCompanion(created.id, "كريم", isChild = false)
+            tripRepo.addNote(created.id, "تذاكر المعبد", "الحجز الساعة 9 صباحاً")
+            created
+        }
+        val companionId = runBlocking { tripRepo.getCompanionsSync(trip.id).single().id }
+        val noteId = runBlocking { tripRepo.getNotesSync(trip.id).single().id }
+
+        val arConfig = Configuration(context.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("ar"))
+            setLayoutDirection(Locale.forLanguageTag("ar"))
+        }
+        val arContext = context.createConfigurationContext(arConfig)
+        val vm = testViewModel { TripPlannerViewModel(tripRepo, bookingRepo, OsrmRoutingProvider()) }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalContext provides arContext,
+                androidx.compose.ui.platform.LocalConfiguration provides arConfig,
+                LocalLayoutDirection provides LayoutDirection.Rtl
+            ) {
+                WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ARABIC) {
+                    com.example.feature.tripplanner.TripDetailScreen(
+                        tripId = trip.id,
+                        viewModel = vm,
+                        mapRepository = mapRepo,
+                        language = AppLanguage.ARABIC,
+                        distanceUnit = DistanceUnit.KILOMETERS,
+                        isDarkTheme = true,
+                        onBack = {},
+                        onOpenAssistantForTrip = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithTag("trip_tab_notes").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("trip_tab_notes").performScrollTo().performClick()
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithTag("edit_companion_$companionId").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("edit_companion_$companionId").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("trip_notes_list").performScrollToNode(hasText("تذاكر المعبد"))
+        composeTestRule.onNodeWithTag("edit_note_$noteId").performClick()
+        composeTestRule.waitUntil(5_000L) {
+            composeTestRule.onAllNodesWithTag("note_title_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText(arContext.getString(R.string.action_edit)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("note_title_input").assertIsDisplayed()
+        composeTestRule.onNodeWithText(arContext.getString(R.string.action_save)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(arContext.getString(R.string.action_cancel)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("cancel_note_dialog_button").performClick()
+    }
+
     private fun samplePlaces() = listOf(
         Place(
             id = "p1",

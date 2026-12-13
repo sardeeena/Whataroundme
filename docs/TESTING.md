@@ -3,12 +3,12 @@
 ## Execution Environment
 
 - **Build & Shrinker Verification**: `:app:assembleDebug`, `:app:processReleaseGoogleServices`, `:app:minifyReleaseWithR8`, and `compile_applet` — **PASSED**.
-- **Automated JVM/Robolectric Suite**: `:app:testDebugUnitTest` (JVM + Robolectric `4.16.1` at `@Config(sdk = [36])` with container env `GRADLE_USER_HOME=/root/.gradle JAVA_TOOL_OPTIONS="-Duser.home=/home/appuser"` pointing Robolectric's local artifact resolver to `/home/appuser/.m2`) — **PASSED (`47` tests, `0` failures, `0` errors, `0` skipped)**.
+- **Automated JVM/Robolectric Suite**: `:app:testDebugUnitTest` (JVM + Robolectric `4.16.1` at `@Config(sdk = [36])` with container env `GRADLE_USER_HOME=/root/.gradle JAVA_TOOL_OPTIONS="-Duser.home=/home/appuser"` pointing Robolectric's local artifact resolver to `/home/appuser/.m2`) — **PASSED (`51` tests, `0` failures, `0` errors, `0` skipped)**.
 - **Android Lint**: `./gradlew :app:lintDebug` — **PASSED (`0` errors)**.
 - **Instrumentation Suite (`androidTest`)**: `./gradlew :app:compileDebugAndroidTestKotlin` — **PASSED (compiled cleanly)**; runtime execution **NOT EXECUTED** (no Android emulator or ADB runtime available in container).
 - **GitHub Actions Remote Run**: **NOT EXECUTED FROM CONTAINER** (runs on GitHub after owner manually exports and pushes files).
 
-## Executed Automated Tests (`47` Passing in `:app:testDebugUnitTest`)
+## Executed Automated Tests (`51` Passing in `:app:testDebugUnitTest`)
 
 ### 1. Pure JVM Unit Tests (`UnitTests.kt` — 10 tests + `ExampleUnitTest.kt` — 1 test)
 - `SearchNormalizer`: Arabic diacritics/hamza/taa-marbuta normalization, Arabic/English/transliteration category & destination mapping.
@@ -18,12 +18,13 @@
 - `BookingStatus`: Lifecycle transition matrix (`DRAFT`, `PENDING`, `CONFIRMED`, `CANCELLED`, `FAILED`, `COMPLETED`).
 - `OsrmRoutingProvider` fallback + `UnconfiguredPartnerBookingAdapter` honest error handling.
 
-### 2. Room Database & Repository Integration Tests (`DatabaseAndRepositoryTest.kt` — 13 tests, Robolectric + in-memory Room)
+### 2. Room Database & Repository Integration Tests (`DatabaseAndRepositoryTest.kt` — 15 tests, Robolectric + in-memory & file-backed Room)
 - Trip graph CRUD, day generation, item reordering, cross-day moves, expense/note/companion persistence.
-- `TravelCompanion` CRUD (`addCompanion`, `observeCompanions`, `deleteCompanion`) + atomic copy under fresh UUIDs in `duplicateTrip`.
+- `TravelCompanion` CRUD (`addCompanion`, `updateCompanion`, `observeCompanions`, `deleteCompanion`) + atomic copy under fresh UUIDs in `duplicateTrip`.
+- File-backed Room close-and-reopen persistence test verifying edited `TravelNote` and `TravelCompanion` records survive restart without changing IDs or `tripId` ownership.
 - Atomic `updateTripDetails` metadata/destination/date updates (expanding and shrinking day counts) while preserving itinerary items without FK-cascade loss.
 - **Rollback Verification**: Child FK insertion failure (`duplicateTripGraph`) AND cross-trip unmapped `dayId` (`IllegalStateException` in `duplicateTrip`) both roll back atomically without creating partial rows or silently dropping itinerary items.
-- **Strict Input Validation (M8.2)**: Verifies `IllegalArgumentException` on blank trip/item/companion/note fields, invalid/reversed dates, reversed item hours, negative item costs, and non-finite (`NaN`/`Infinity`) trip budgets & expenses.
+- **Strict Input Validation (M8.2–M8.4)**: Verifies `IllegalArgumentException` on blank trip/item/companion/note fields (both add and update), invalid/reversed dates, reversed item hours, negative item costs, and non-finite (`NaN`/`Infinity`) trip budgets & expenses.
 - **Booking Amount Validation (M8.1)**: Rejects `Double.NaN`, `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `-0.01`, and `-500.0`; preserves `0.0` and positive finite amounts (`4250.50`).
 - **Booking Concurrency & Provenance**: `6` concurrent `async` submissions with shared `idempotencyKey`, `markProviderVerified` rejection for user-reported records, and blank-title rejection.
 - `PlaceRepository` favorites, search history, offline `cached_places` fallback, and 7-day stale cache pruning.
@@ -37,12 +38,12 @@
 - `SocketTimeoutException` recovery via Room offline `cached_places` fallback & `OsrmRoutingProvider` GeoJSON parsing + HTTP 500 straight-line fallback.
 - `AiTravelAssistantRepository`: fenced JSON parser, `dispatchGroundedTools` reporting explicit `"cached_offline_fallback (...)"` when place provider fails with cached data, explicit `"error: ..."` statuses when stay/experience/routing fail, safe fallback when `proposedBudget` is non-finite (`"NaN"`), `FirebaseRuntimeStatus(UNCONFIGURED)` fail-safe, and `configureAppCheck(isDebugBuild = false)` fail-closed check.
 
-### 4. Compose UI & ViewModel CUJ Tests (`ExampleRobolectricTest.kt` — 12 tests, Robolectric Compose Rule)
+### 4. Compose UI & ViewModel CUJ Tests (`ExampleRobolectricTest.kt` — 14 tests, Robolectric Compose Rule)
 - Bilingual string resources & ActivityResultRegistryOwner preservation in `WhatAroundMeApp`.
 - `ExploreScreen`, `StayScreen`, `ExperiencesScreen`, `TripsScreen`, `BookingRecordCard` provenance, `ProfileScreen` Arabic RTL `LayoutDirection.Rtl`, and `TravelAssistantScreen` (`assistant_firebase_unavailable_banner`).
 - `ProfileViewModel.providerStatuses` reactive `StateFlow` updating live when `FirebaseRuntimeRegistry` transitions.
 - `ExploreViewModel` enforcing `allowForegroundLocation = false` from `PreferencesRepository` cleanly without querying GPS.
-- `TripDetailScreen` 5-tab layout, Edit Trip dialog, Notes & Companions tab CRUD, and destructive delete confirmation dialog gating note deletion.
+- `TripDetailScreen` 5-tab layout, Edit Trip dialog, full Note & Companion add/edit/cancel/blank-validation/delete CUJ (verifying ID & trip ownership preservation), Arabic RTL localization of edit controls, and destructive delete confirmation gating.
 
 ## Compiled On-Device Instrumentation Tests (`ExampleInstrumentedTest.kt` — Compiled Only)
 

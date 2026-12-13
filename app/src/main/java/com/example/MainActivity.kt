@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -128,6 +129,7 @@ fun WhatAroundMeApp(appContainer: AppContainer) {
 
     val providedValues = buildList {
         add(LocalContext provides localizedContext)
+        add(LocalConfiguration provides localizedContext.resources.configuration)
         add(LocalLayoutDirection provides layoutDirection)
         if (activityResultRegistryOwner != null) {
             add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)

@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -84,6 +83,7 @@ import com.example.core.common.IntentActions
 import com.example.core.design.DataOriginBadge
 import com.example.core.design.EmptyStatePanel
 import com.example.core.design.HonestDisclosureBanner
+import com.example.core.design.LocalizedAlertDialog
 import com.example.core.maps.MapMarker
 import com.example.core.maps.MapRepository
 import com.example.core.maps.WhatAroundMeMapView
@@ -618,7 +618,7 @@ fun RecordExternalBookingDialog(
     val requiredProviderError = stringResource(R.string.validation_required_provider)
     val invalidAmountError = stringResource(R.string.validation_invalid_amount)
 
-    AlertDialog(
+    LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.booking_add_reference)) },
         text = {
