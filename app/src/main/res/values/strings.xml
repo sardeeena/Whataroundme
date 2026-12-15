@@ -214,5 +214,7 @@
     <string name="profile_recent_history">Search History &amp; Recent</string>
     <string name="profile_history_empty">No recent searches.</string>
     <string name="profile_providers_status">Data &amp; Provider Status</string>
+    <string name="profile_debug_app_check_title">Debug App Check token (register in Firebase Console)</string>
+    <string name="profile_debug_app_check_help">Copy this device token and add it under Firebase Console → App Check → your Android app → Manage debug tokens. Debug builds only; never use this token in production.</string>
     <string name="profile_version_format">Version %1$s · %2$s</string>
 </resources>
