@@ -10,6 +10,7 @@ import com.example.core.model.Trip
 import com.example.core.security.FirebaseRuntimeRegistry
 import com.example.core.security.FirebaseRuntimeStatus
 import com.example.data.repository.AiTravelAssistantRepository
+import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.AssistantStreamEvent
 import com.example.data.repository.PendingAssistantAction
 import com.example.data.repository.TripRepository
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -49,7 +51,8 @@ data class TravelAssistantUiState(
 class TravelAssistantViewModel(
     private val aiRepository: AiTravelAssistantRepository,
     private val tripRepository: TripRepository,
-    private val locationTracker: LocationTracker
+    private val locationTracker: LocationTracker,
+    private val preferencesRepository: PreferencesRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TravelAssistantUiState())
@@ -91,7 +94,15 @@ class TravelAssistantViewModel(
             try {
                 val activeTrip = _uiState.value.selectedTripId?.let { tripRepository.getTripByIdSync(it) }
                     ?: trips.value.firstOrNull()
-                val location = locationTracker.getCurrentLocation()
+                // Respect the user's foreground-location privacy preference across every feature.
+                // When disabled, do not request a GPS fix or pass location context to Gemini.
+                val allowForegroundLocation =
+                    preferencesRepository?.preferences?.first()?.allowForegroundLocation ?: true
+                val location = if (allowForegroundLocation) {
+                    locationTracker.getCurrentLocation()
+                } else {
+                    null
+                }
 
                 aiRepository.processPrompt(
                     userMessage = prompt,

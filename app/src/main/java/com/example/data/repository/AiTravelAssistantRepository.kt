@@ -149,7 +149,8 @@ class AiTravelAssistantRepository(
             "proposedBudget" to Schema.double(nullable = true),
             "proposedCurrency" to Schema.string(nullable = true),
             "proposedTargetDayNumber" to Schema.integer(nullable = true),
-            "proposedTargetItemTitle" to Schema.string(nullable = true)
+            "proposedTargetItemTitle" to Schema.string(nullable = true),
+            "proposedMoveDirection" to Schema.enumeration(values = listOf("EARLIER", "LATER"), description = "Required for REORDER_ITEM; direction must be explicit.", nullable = true)
         ),
         optionalProperties = listOf(
             "destinationQuery",
@@ -160,7 +161,8 @@ class AiTravelAssistantRepository(
             "proposedBudget",
             "proposedCurrency",
             "proposedTargetDayNumber",
-            "proposedTargetItemTitle"
+            "proposedTargetItemTitle",
+            "proposedMoveDirection"
         )
     )
 
@@ -170,6 +172,9 @@ class AiTravelAssistantRepository(
             You are the tool-dispatch planner for 'What around me?', an Egypt-first travel assistant.
             Analyze the user's request and active trip context and choose which real tools to run.
             Never invent hotels, prices, ratings, or confirmation numbers.
+            For REMOVE_ITEM and REORDER_ITEM, use proposedTargetItemTitle only when it uniquely and clearly identifies one existing item in ACTIVE_TRIP_CONTEXT. If the title is missing, vague, or ambiguous, set proposedMutationType to NONE and ask the user which item they mean.
+            For REORDER_ITEM, set proposedMoveDirection to EARLIER or LATER only when the user explicitly requested that direction. Never infer a direction from context; otherwise set proposedMutationType to NONE and ask a clarification.
+            Do not invent target day numbers or substitute another day. Use the actual day number associated with the matched item.
             Respond strictly matching the JSON schema.
             """.trimIndent()
         )
@@ -357,8 +362,8 @@ class AiTravelAssistantRepository(
                 )
                 val days = tripRepository.getDaysSync(trip.id)
                 action.plannedItems.forEach { entry ->
-                    val targetDay = days.firstOrNull { it.dayNumber == entry.dayNumber } ?: days.firstOrNull()
-                    if (targetDay != null) {
+                    val targetDay = days.firstOrNull { it.dayNumber == entry.dayNumber }
+                        ?: error("Planned itinerary day ${entry.dayNumber} does not exist")
                         tripRepository.addItineraryItem(
                             tripId = trip.id,
                             dayId = targetDay.id,
@@ -373,14 +378,13 @@ class AiTravelAssistantRepository(
                             currency = action.currency,
                             origin = DataOrigin.AI_SUGGESTION
                         )
-                    }
                 }
                 "Created trip '${trip.name}' with ${action.plannedItems.size} itinerary items."
             }
             is PendingAssistantAction.AddItineraryItemProposal -> {
                 val days = tripRepository.getDaysSync(action.tripId)
-                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber } ?: days.firstOrNull()
-                    ?: error("No days found in active trip")
+                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber }
+                    ?: error("Day ${action.dayNumber} does not exist in active trip")
                 tripRepository.addItineraryItem(
                     tripId = action.tripId,
                     dayId = targetDay.id,
@@ -397,15 +401,22 @@ class AiTravelAssistantRepository(
                 "Added '${action.entry.title}' to Day ${targetDay.dayNumber}."
             }
             is PendingAssistantAction.RemoveItineraryItemProposal -> {
-                tripRepository.removeItineraryItem(action.itemId)
+                val item = tripRepository.getItemsSync(action.tripId).firstOrNull { it.id == action.itemId }
+                    ?: error("The selected itinerary item no longer exists; nothing was removed.")
+                tripRepository.removeItineraryItem(item.id)
                 "Removed item from itinerary."
             }
             is PendingAssistantAction.ReorderItineraryProposal -> {
                 val days = tripRepository.getDaysSync(action.tripId)
-                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber } ?: days.firstOrNull()
-                    ?: error("Day not found")
+                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber }
+                    ?: error("Day ${action.dayNumber} does not exist in active trip")
+                val dayItems = tripRepository.getItemsSync(action.tripId).filter { it.dayId == targetDay.id }.sortedBy { it.sortOrder }
+                val index = dayItems.indexOfFirst { it.id == action.itemId }
+                if (index < 0) error("The selected item is not scheduled on the requested day; nothing was reordered.")
+                val destinationIndex = if (action.moveEarlier) index - 1 else index + 1
+                if (destinationIndex !in dayItems.indices) error("The selected item is already at the requested end of the day.")
                 tripRepository.moveItemWithinDay(targetDay.id, action.itemId, action.moveEarlier)
-                "Reordered itinerary on Day ${targetDay.dayNumber}."
+                "Reordered itinerary successfully."
             }
         }
     }
@@ -539,9 +550,9 @@ class AiTravelAssistantRepository(
             }
             "REMOVE_ITEM" -> {
                 val trip = activeTrip ?: return null
-                val targetHint = plan.optString("proposedTargetItemTitle").lowercase()
+                val targetHint = plan.optString("proposedTargetItemTitle")
                 val items = tripRepository.getItemsSync(trip.id)
-                val match = items.firstOrNull { it.title.lowercase().contains(targetHint) } ?: items.lastOrNull() ?: return null
+                val match = resolveUniqueItineraryTarget(items, targetHint) ?: return null
                 PendingAssistantAction.RemoveItineraryItemProposal(
                     summaryTitle = "Remove '${match.title}' from '${trip.name}'",
                     summaryDetail = "This will remove the scheduled item from your itinerary.",
@@ -551,17 +562,22 @@ class AiTravelAssistantRepository(
             }
             "REORDER_ITEM" -> {
                 val trip = activeTrip ?: return null
-                val targetHint = plan.optString("proposedTargetItemTitle").lowercase()
+                val targetHint = plan.optString("proposedTargetItemTitle")
                 val items = tripRepository.getItemsSync(trip.id)
-                val match = items.firstOrNull { it.title.lowercase().contains(targetHint) } ?: items.firstOrNull() ?: return null
-                val dayNum = plan.optInt("proposedTargetDayNumber", 1).coerceAtLeast(1)
+                val match = resolveUniqueItineraryTarget(items, targetHint) ?: return null
+                val direction = plan.optString("proposedMoveDirection").uppercase()
+                if (direction != "EARLIER" && direction != "LATER") return null
+                val itemDay = tripRepository.getDaysSync(trip.id).firstOrNull { it.id == match.dayId } ?: return null
+                val requestedDay = plan.optInt("proposedTargetDayNumber", itemDay.dayNumber)
+                if (requestedDay != itemDay.dayNumber) return null
+                val dayNum = itemDay.dayNumber
                 PendingAssistantAction.ReorderItineraryProposal(
                     summaryTitle = "Reorder '${match.title}'",
                     summaryDetail = "Adjust schedule order on Day $dayNum of '${trip.name}'.",
                     tripId = trip.id,
                     dayNumber = dayNum,
                     itemId = match.id,
-                    moveEarlier = true
+                    moveEarlier = direction == "EARLIER"
                 )
             }
             else -> null
@@ -841,4 +857,10 @@ class AiTravelAssistantRepository(
             null
         }
     }
+}
+
+internal fun resolveUniqueItineraryTarget(items: List<com.example.core.model.ItineraryItem>, targetHint: String): com.example.core.model.ItineraryItem? {
+    val hint = targetHint.trim()
+    if (hint.isBlank()) return null
+    return items.filter { it.title.contains(hint, ignoreCase = true) }.singleOrNull()
 }

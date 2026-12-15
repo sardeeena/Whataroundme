@@ -29,6 +29,7 @@ import com.example.data.repository.PlaceRepository
 import com.example.data.repository.ProposedItineraryEntry
 import com.example.data.repository.StayRepository
 import com.example.data.repository.TripRepository
+import com.example.data.repository.resolveUniqueItineraryTarget
 import android.database.sqlite.SQLiteConstraintException
 import com.example.core.database.ItineraryItemEntity
 import com.example.core.database.TripDayEntity
@@ -902,5 +903,34 @@ class DatabaseAndRepositoryTest {
             reopenedDb.close()
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun aiItineraryTargetResolutionRejectsBlankAndAmbiguousTitles() = runTest {
+        val trip = tripRepository.createTrip(
+            name = "Target resolution",
+            destinationNames = listOf("Hurghada"),
+            startDateIso = "2026-12-20",
+            endDateIso = "2026-12-20",
+            adults = 2,
+            children = 0,
+            totalBudget = 1000.0,
+            currency = "EGP",
+            preferences = "",
+            notes = ""
+        )
+        val day = tripRepository.getDaysSync(trip.id).single()
+        val first = tripRepository.addItineraryItem(
+            tripId = trip.id, dayId = day.id, title = "Marina Dinner",
+            type = ItineraryItemType.RESTAURANT
+        )
+        tripRepository.addItineraryItem(
+            tripId = trip.id, dayId = day.id, title = "Seafood Dinner",
+            type = ItineraryItemType.RESTAURANT
+        )
+
+        assertNull(resolveUniqueItineraryTarget(tripRepository.getItemsSync(trip.id), ""))
+        assertNull(resolveUniqueItineraryTarget(tripRepository.getItemsSync(trip.id), "Dinner"))
+        assertEquals(first.id, resolveUniqueItineraryTarget(tripRepository.getItemsSync(trip.id), "Marina")?.id)
     }
 }

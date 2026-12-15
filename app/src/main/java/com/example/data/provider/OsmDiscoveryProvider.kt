@@ -37,7 +37,8 @@ class OsmDiscoveryProvider(
     private val client: OkHttpClient = NetworkClients.okHttpClient,
     private val photonThrottler: RequestThrottler = RequestThrottler(750L),
     private val nominatimThrottler: RequestThrottler = RequestThrottler(1_150L),
-    private val overpassThrottler: RequestThrottler = RequestThrottler(900L)
+    private val overpassThrottler: RequestThrottler = RequestThrottler(900L),
+    private val overpassEndpoints: List<String> = DEFAULT_OVERPASS_ENDPOINTS
 ) : PlaceSearchProvider {
 
     override val providerId: String = "osm_discovery"
@@ -48,7 +49,15 @@ class OsmDiscoveryProvider(
         const val OSM_LICENSE = "ODbL 1.0"
         private const val PHOTON_URL = "https://photon.komoot.io/api/"
         private const val NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-        private const val OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+        /**
+         * Independent public Overpass instances. The first is the canonical endpoint; mirrors
+         * are attempted only after transient HTTP/network failures, never for malformed queries.
+         */
+        val DEFAULT_OVERPASS_ENDPOINTS = listOf(
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter"
+        )
     }
 
     override suspend fun searchByText(
@@ -119,7 +128,8 @@ class OsmDiscoveryProvider(
     ): Result<List<Place>> = withContext(Dispatchers.IO) {
         try {
             val bounds = GeoUtils.boundingBoxAround(center, radiusMeters / 1000.0)
-            val places = queryOverpass(category, bounds, limit.coerceIn(1, 50))
+            val safeLimit = limit.coerceIn(1, 50)
+            val places = queryCategoryWithFallback(category, center, bounds, safeLimit)
             Result.success(rankPlaces(places, "", center))
         } catch (e: CancellationException) {
             throw e
@@ -137,20 +147,97 @@ class OsmDiscoveryProvider(
         try {
             val center = bounds.center()
             if (category != null && category != PlaceCategory.GENERAL) {
-                val list = queryOverpass(category, bounds, limit.coerceIn(1, 50))
+                val list = queryCategoryWithFallback(category, center, bounds, limit.coerceIn(1, 50))
                 return@withContext Result.success(rankPlaces(list, query.orEmpty(), center))
             }
             if (!query.isNullOrBlank()) {
                 return@withContext searchByText(query, center, bounds, limit)
             }
-            // Broad tourist & local highlights inside visible bounds
-            val queryQl = buildOverpassHighlightsQuery(bounds, limit.coerceIn(1, 40))
-            val list = executeOverpassQuery(queryQl, defaultCategory = PlaceCategory.ATTRACTION)
+            // Broad tourist & local highlights inside visible bounds. This path must
+            // remain useful when Overpass is down, just like category-specific map searches.
+            val list = queryHighlightsWithFallback(center, bounds, limit.coerceIn(1, 40))
             Result.success(rankPlaces(list, "", center))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Uses tag-accurate Overpass discovery first, then falls back to Photon and Nominatim.
+     * Shared by nearby searches and map-viewport category searches so both paths survive
+     * transient Overpass outages without inventing place records.
+     */
+    private suspend fun queryCategoryWithFallback(
+        category: PlaceCategory,
+        center: GeoPoint,
+        bounds: GeoBoundingBox,
+        limit: Int
+    ): List<Place> {
+        return try {
+            queryOverpass(category, bounds, limit)
+        } catch (overpassError: CancellationException) {
+            throw overpassError
+        } catch (overpassError: Exception) {
+            val fallbackQuery = category.osmTags
+                .map { it.substringAfter("=", it).replace('_', ' ') }
+                .distinct()
+                .take(3)
+                .joinToString(" ")
+                .ifBlank { category.name.lowercase().replace('_', ' ') }
+
+            val photonPlaces = try {
+                queryPhoton(fallbackQuery, center, bounds, limit.coerceAtMost(25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (photonPlaces.isNotEmpty()) return photonPlaces
+
+            val nominatimPlaces = try {
+                queryNominatim(fallbackQuery, bounds, limit.coerceAtMost(25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (nominatimPlaces.isNotEmpty()) return nominatimPlaces
+            throw overpassError
+        }
+    }
+
+    /** Fallback for the unfiltered map viewport's broad tourist/local highlights. */
+    private suspend fun queryHighlightsWithFallback(
+        center: GeoPoint,
+        bounds: GeoBoundingBox,
+        limit: Int
+    ): List<Place> {
+        return try {
+            val queryQl = buildOverpassHighlightsQuery(bounds, limit)
+            executeOverpassQuery(queryQl, defaultCategory = PlaceCategory.ATTRACTION)
+        } catch (overpassError: CancellationException) {
+            throw overpassError
+        } catch (overpassError: Exception) {
+            val photonPlaces = try {
+                queryPhoton("tourist attractions restaurants cafes", center, bounds, limit.coerceAtMost(25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (photonPlaces.isNotEmpty()) return photonPlaces
+
+            val nominatimPlaces = try {
+                queryNominatim("tourist attractions restaurants cafes", bounds, limit.coerceAtMost(25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (nominatimPlaces.isNotEmpty()) return nominatimPlaces
+            throw overpassError
         }
     }
 
@@ -250,17 +337,33 @@ class OsmDiscoveryProvider(
     ): List<Place> = overpassThrottler.throttle {
         val body = "data=${URLEncoder.encode(overpassQl, "UTF-8")}"
             .toRequestBody("application/x-www-form-urlencoded".toMediaType())
-        val request = Request.Builder()
-            .url(OVERPASS_URL)
-            .post(body)
-            .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw ProviderHttpException(response.code, "Overpass API")
+        var lastError: Exception? = null
+
+        for ((index, endpoint) in overpassEndpoints.withIndex()) {
+            try {
+                val request = Request.Builder()
+                    .url(endpoint)
+                    .post(body)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw ProviderHttpException(response.code, "Overpass API")
+                    }
+                    val raw = response.body?.string().orEmpty()
+                    return@throttle parseOverpassJson(raw, defaultCategory)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                val retryable = e !is ProviderHttpException ||
+                    e.statusCode == 429 || e.statusCode in 500..599
+                if (!retryable || index == overpassEndpoints.lastIndex) {
+                    throw e
+                }
             }
-            val raw = response.body?.string().orEmpty()
-            parseOverpassJson(raw, defaultCategory)
         }
+        throw lastError ?: IllegalStateException("No Overpass endpoints are configured.")
     }
 
     private fun isValidCoordinate(lat: Double, lon: Double): Boolean =

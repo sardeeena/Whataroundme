@@ -63,7 +63,20 @@ class HonestAccommodationProvider(
                 out center 40;
             """.trimIndent()
 
-            val places = osmDiscoveryProvider.queryRawOverpass(ql, PlaceCategory.HOTEL)
+            val places = try {
+                osmDiscoveryProvider.queryRawOverpass(ql, PlaceCategory.HOTEL)
+            } catch (overpassError: CancellationException) {
+                throw overpassError
+            } catch (overpassError: Exception) {
+                // Use Photon/Nominatim as a secondary discovery path if all Overpass mirrors fail.
+                val fallback = osmDiscoveryProvider.searchByText(
+                    query = "lodging hotels resorts hostels apartments in ${destination.nameEn}",
+                    center = destination.center,
+                    boundingBox = bounds,
+                    limit = 40
+                )
+                fallback.getOrNull()?.takeIf { it.isNotEmpty() } ?: throw overpassError
+            }
             val mapped = places.map { place ->
                 val type = inferType(place.name)
                 val amenities = inferConservativeAmenities(place.name, type)
@@ -189,7 +202,20 @@ class HonestExperienceProvider(
                 out center ${limit.coerceIn(1, 45)};
             """.trimIndent()
 
-            val places = osmDiscoveryProvider.queryRawOverpass(ql, PlaceCategory.EXCURSION)
+            val places = try {
+                osmDiscoveryProvider.queryRawOverpass(ql, PlaceCategory.EXCURSION)
+            } catch (overpassError: CancellationException) {
+                throw overpassError
+            } catch (overpassError: Exception) {
+                // Keep activity discovery available through text geocoders during Overpass outages.
+                val fallback = osmDiscoveryProvider.searchByText(
+                    query = "tour operators diving centers marinas attractions in ${destination.nameEn}",
+                    center = targetCenter,
+                    boundingBox = bounds,
+                    limit = limit.coerceIn(1, 40)
+                )
+                fallback.getOrNull()?.takeIf { it.isNotEmpty() } ?: throw overpassError
+            }
             val experiences = places.map { place ->
                 val expCategory = inferExperienceCategory(place.name, place.category)
                 val operator = Operator(
@@ -351,6 +377,26 @@ class DefaultProviderStatusCatalog(
                 statusNote = "Active for itinerary road routing with Haversine offline fallback"
             ),
             ProviderConfiguration(
+                providerId = "osm_stay_discovery",
+                displayName = "OpenStreetMap Accommodation Discovery",
+                category = "Stay Discovery",
+                isEnabled = true,
+                isConfigured = true,
+                requiresCommercialCredentials = false,
+                attributionRequired = "© OpenStreetMap contributors (ODbL)",
+                statusNote = "Active: hotel and lodging discovery via Overpass with Photon/Nominatim fallback. Live rates and room inventory are separate partner services."
+            ),
+            ProviderConfiguration(
+                providerId = "osm_experience_discovery",
+                displayName = "OpenStreetMap Experiences Discovery",
+                category = "Experiences Discovery",
+                isEnabled = true,
+                isConfigured = true,
+                requiresCommercialCredentials = false,
+                attributionRequired = "© OpenStreetMap contributors (ODbL)",
+                statusNote = "Active: operators, attractions and activity locations via Overpass with Photon/Nominatim fallback. Live tickets and tour inventory require a partner API."
+            ),
+            ProviderConfiguration(
                 providerId = "firebase_ai_logic",
                 displayName = "Firebase AI Logic (Gemini 4 Hydrogen & 3.5 Flash-Lite)",
                 category = "AI Travel Assistant",
@@ -362,23 +408,23 @@ class DefaultProviderStatusCatalog(
             ),
         ProviderConfiguration(
             providerId = "booking_expedia",
-            displayName = "Booking.com Affiliate / Expedia Rapid",
-            category = "Accommodation Inventory",
+            displayName = "Commercial Hotel Inventory (Booking.com / Expedia)",
+            category = "Stay – Live Rates & Availability",
             isEnabled = false,
             isConfigured = false,
             requiresCommercialCredentials = true,
             attributionRequired = "Partner agreement required",
-            statusNote = "Not provisioned: requires commercial partner credentials; external partner links enabled"
+            statusNote = "Partner API not connected. Stay discovery is active; external booking search links work. Live prices, room availability and reservation confirmation require approved partner access."
         ),
         ProviderConfiguration(
             providerId = "viator_getyourguide",
-            displayName = "Viator / GetYourGuide Partner API",
-            category = "Experiences & Ticketing",
+            displayName = "Commercial Tours & Tickets (Viator / GetYourGuide)",
+            category = "Experiences – Live Tickets & Booking",
             isEnabled = false,
             isConfigured = false,
             requiresCommercialCredentials = true,
             attributionRequired = "Partner certification required",
-            statusNote = "Not provisioned: requires affiliate API approval; local operator contact & external links enabled"
+            statusNote = "Partner API not connected. Local operator/activity discovery is active; external search links work. Live prices, ticket availability and reservation confirmation require approved partner access."
         )
     )
     }

@@ -98,6 +98,12 @@ ksp {
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
+// Use Maven Central's canonical hostname for Robolectric's Android runtime artifacts.
+// This avoids intermittent repo1.maven.org throttling in parallel CI jobs.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+}
+
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))

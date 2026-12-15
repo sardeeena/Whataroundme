@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.database.WhatAroundMeDatabase
 import com.example.core.model.GeoPoint
+import com.example.core.model.GeoBoundingBox
 import com.example.core.model.PlaceCategory
 import com.example.core.network.MalformedProviderResponseException
 import com.example.core.network.ProviderHttpException
@@ -97,6 +98,116 @@ class NetworkReliabilityTest {
             nominatimThrottler = RequestThrottler(0L),
             overpassThrottler = RequestThrottler(0L)
         )
+
+    @Test
+    fun `nearby discovery fails over to a secondary Overpass endpoint after HTTP 502`() = runTest {
+        val attemptedHosts = mutableListOf<String>()
+        val client = clientWithHandler { url ->
+            attemptedHosts += url
+            when {
+                url.contains("overpass.primary.test") -> jsonResponse(url, 502, """{"error":"bad gateway"}""")
+                url.contains("overpass.backup.test") -> jsonResponse(
+                    url,
+                    200,
+                    """{"elements":[{"type":"node","id":901,"lat":27.2244,"lon":33.8415,"tags":{"name":"Backup Cafe","amenity":"cafe"}}]}"""
+                )
+                else -> jsonResponse(url, 404, "{}")
+            }
+        }
+        val provider = OsmDiscoveryProvider(
+            client = client,
+            photonThrottler = RequestThrottler(0L),
+            nominatimThrottler = RequestThrottler(0L),
+            overpassThrottler = RequestThrottler(0L),
+            overpassEndpoints = listOf(
+                "https://overpass.primary.test/api/interpreter",
+                "https://overpass.backup.test/api/interpreter"
+            )
+        )
+
+        val result = provider.searchNearbyCategory(
+            category = PlaceCategory.CAFE,
+            center = GeoPoint(27.22, 33.84)
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals("Backup Cafe", result.getOrThrow().single().name)
+        assertEquals(2, attemptedHosts.size)
+        assertTrue(attemptedHosts.first().contains("overpass.primary.test"))
+        assertTrue(attemptedHosts.last().contains("overpass.backup.test"))
+    }
+
+    @Test
+    fun `map viewport category search falls back to Photon when all Overpass endpoints return 502`() = runTest {
+        val attemptedHosts = mutableListOf<String>()
+        val client = clientWithHandler { url ->
+            attemptedHosts += url
+            when {
+                url.contains("overpass.map.test") -> jsonResponse(url, 502, """{"error":"bad gateway"}""")
+                url.contains("photon.komoot.io") -> jsonResponse(
+                    url,
+                    200,
+                    """{"features":[{"geometry":{"coordinates":[33.8415,27.2244]},"properties":{"osm_id":902,"osm_type":"N","name":"Viewport Cafe","osm_key":"amenity","osm_value":"cafe"}}]}"""
+                )
+                else -> jsonResponse(url, 404, "{}")
+            }
+        }
+        val provider = OsmDiscoveryProvider(
+            client = client,
+            photonThrottler = RequestThrottler(0L),
+            nominatimThrottler = RequestThrottler(0L),
+            overpassThrottler = RequestThrottler(0L),
+            overpassEndpoints = listOf("https://overpass.map.test/api/interpreter")
+        )
+
+        val result = provider.searchInBounds(
+            query = null,
+            category = PlaceCategory.CAFE,
+            bounds = GeoBoundingBox(27.20, 33.80, 27.25, 33.88),
+            limit = 20
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals("Viewport Cafe", result.getOrThrow().single().name)
+        assertTrue(attemptedHosts.any { it.contains("overpass.map.test") })
+        assertTrue(attemptedHosts.any { it.contains("photon.komoot.io") })
+    }
+
+    @Test
+    fun `unfiltered map viewport highlights fall back to Photon when Overpass returns 502`() = runTest {
+        val attemptedHosts = mutableListOf<String>()
+        val client = clientWithHandler { url ->
+            attemptedHosts += url
+            when {
+                url.contains("overpass.map.test") -> jsonResponse(url, 502, """{"error":"bad gateway"}""")
+                url.contains("photon.komoot.io") -> jsonResponse(
+                    url,
+                    200,
+                    """{"features":[{"geometry":{"coordinates":[31.2357,30.0444]},"properties":{"osm_id":903,"osm_type":"N","name":"Cairo Museum","osm_key":"tourism","osm_value":"museum"}}]}"""
+                )
+                else -> jsonResponse(url, 404, "{}")
+            }
+        }
+        val provider = OsmDiscoveryProvider(
+            client = client,
+            photonThrottler = RequestThrottler(0L),
+            nominatimThrottler = RequestThrottler(0L),
+            overpassThrottler = RequestThrottler(0L),
+            overpassEndpoints = listOf("https://overpass.map.test/api/interpreter")
+        )
+
+        val result = provider.searchInBounds(
+            query = null,
+            category = null,
+            bounds = GeoBoundingBox(30.00, 31.20, 30.10, 31.30),
+            limit = 20
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals("Cairo Museum", result.getOrThrow().single().name)
+        assertTrue(attemptedHosts.any { it.contains("overpass.map.test") })
+        assertTrue(attemptedHosts.any { it.contains("photon.komoot.io") })
+    }
 
     @Test
     fun `osm provider handles HTTP 429 rate limit and falls back to nominatim when photon fails`() = runTest {
@@ -287,9 +398,15 @@ class NetworkReliabilityTest {
         assertFalse(aiCfg.isConfigured)
         assertTrue(aiCfg.statusNote.contains("missing", ignoreCase = true))
 
-        // Core local/discovery providers remain enabled even when Firebase is unavailable
+        // Free discovery remains configured independently of paid/approved partner inventory.
         assertTrue(configs.first { it.providerId == "osm_discovery" }.isEnabled)
         assertTrue(configs.first { it.providerId == "osrm_public" }.isEnabled)
+        assertTrue(configs.first { it.providerId == "osm_stay_discovery" }.isConfigured)
+        assertTrue(configs.first { it.providerId == "osm_experience_discovery" }.isConfigured)
+        assertFalse(configs.first { it.providerId == "booking_expedia" }.isConfigured)
+        assertFalse(configs.first { it.providerId == "viator_getyourguide" }.isConfigured)
+        assertTrue(configs.first { it.providerId == "booking_expedia" }.statusNote.contains("Stay discovery is active"))
+        assertTrue(configs.first { it.providerId == "viator_getyourguide" }.statusNote.contains("Local operator/activity discovery is active"))
 
         val osm = zeroThrottleProvider(OkHttpClient())
         val placeRepo = PlaceRepository(osm, db.discoveryLocalDao())

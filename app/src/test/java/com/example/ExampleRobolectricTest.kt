@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.common.EgyptianDestinations
 import com.example.core.database.WhatAroundMeDatabase
 import com.example.core.design.WhatAroundMeTheme
 import com.example.core.di.AppContainer
@@ -245,7 +246,19 @@ class ExampleRobolectricTest {
                 )
             }
         }
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(5_000L) {
+            vm.uiState.value.errorMessage != null && !vm.uiState.value.isLoading
+        }
+        org.junit.Assert.assertTrue(
+            "No nearby POIs should be shown before a real GPS fix or explicit destination selection.",
+            vm.uiState.value.places.isEmpty()
+        )
+        // Test fixture POIs are loaded only after the user explicitly chooses a destination.
+        vm.selectDestination(EgyptianDestinations.findById("hurghada")!!)
+        composeTestRule.waitUntil(5_000L) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            vm.uiState.value.places.isNotEmpty() && !vm.uiState.value.isLoading
+        }
         composeTestRule.onNodeWithTag("explore_search_input").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dest_chip_cairo").assertIsDisplayed()
         composeTestRule.onNodeWithTag("cat_chip_cafe").assertIsDisplayed()
@@ -445,21 +458,10 @@ class ExampleRobolectricTest {
         runBlocking { prefsRepo.setAllowForegroundLocation(false) }
 
         val vm = testViewModel { ExploreViewModel(placeRepo, tripRepo, locationTracker, prefsRepo) }
-        composeTestRule.setContent {
-            WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
-                ExploreScreen(
-                    viewModel = vm,
-                    mapRepository = mapRepo,
-                    language = AppLanguage.ENGLISH,
-                    distanceUnit = DistanceUnit.KILOMETERS,
-                    isDarkTheme = true,
-                    onOpenAssistant = {}
-                )
-            }
-        }
-        composeTestRule.waitUntil(5_000L) {
-            vm.uiState.value.places.isNotEmpty() && !vm.uiState.value.isLoading
-        }
+
+        // This is a location-privacy ViewModel test, not a discovery/UI loading test.
+        // Avoid waiting for asynchronous Explore rendering or provider results: neither is
+        // required to prove that the disabled preference blocks GPS access.
         vm.centerOnUserLocation()
         composeTestRule.waitUntil(5_000L) {
             org.robolectric.shadows.ShadowLooper.idleMainLooper()

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
@@ -36,8 +37,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -50,6 +53,7 @@ import com.example.core.model.AppLanguage
 import com.example.core.model.DistanceUnit
 import com.example.core.model.SupportedCurrency
 import com.example.core.model.ThemeMode
+import com.example.core.security.getDebugAppCheckToken
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -61,6 +65,8 @@ fun ProfileScreen(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val providerStatuses by viewModel.providerStatuses.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val debugAppCheckToken = remember(context) { getDebugAppCheckToken(context) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -240,6 +246,25 @@ fun ProfileScreen(
                                 Text("${p.displayName} (${p.category})", style = MaterialTheme.typography.titleSmall)
                                 Text(p.statusNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                        }
+                    }
+                    if (BuildConfig.DEBUG && !debugAppCheckToken.isNullOrBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                stringResource(R.string.profile_debug_app_check_title),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            SelectionContainer {
+                                Text(
+                                    debugAppCheckToken,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Text(
+                                stringResource(R.string.profile_debug_app_check_help),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     Spacer(Modifier.height(4.dp))

@@ -41,7 +41,7 @@
     <string name="explore_nearby_results">Nearby discoveries</string>
     <string name="explore_empty_title">Discover what\'s around you</string>
     <string name="explore_empty_subtitle">Search any destination in Egypt or worldwide, or tap a category to explore live map data.</string>
-    <string name="explore_location_denied_notice">Location permission declined. Search any city or pan the map manually.</string>
+    <string name="explore_location_denied_notice">Your current location is unavailable. Choose a destination or search a city, or enable location access.</string>
     <string name="explore_grant_location">Enable GPS</string>
     <string name="explore_attribution_osm">Map data © OpenStreetMap contributors · Styles © OpenFreeMap</string>
     <string name="explore_history_cd">Search history</string>
@@ -214,5 +214,7 @@
     <string name="profile_recent_history">Search History &amp; Recent</string>
     <string name="profile_history_empty">No recent searches.</string>
     <string name="profile_providers_status">Data &amp; Provider Status</string>
+    <string name="profile_debug_app_check_title">Debug App Check token (register in Firebase Console)</string>
+    <string name="profile_debug_app_check_help">Copy this device token and add it under Firebase Console → App Check → your Android app → Manage debug tokens. Debug builds only; never use this token in production.</string>
     <string name="profile_version_format">Version %1$s · %2$s</string>
 </resources>

@@ -2,6 +2,7 @@ package com.example.feature.explore
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.common.GeoUtils
 import com.example.core.common.EgyptianDestinations
 import com.example.core.common.SearchNormalizer
 import com.example.core.location.LocationTracker
@@ -117,23 +118,47 @@ class ExploreViewModel(
                 }
             }
             val allowLocation = prefs?.allowForegroundLocation ?: true
-            if (allowLocation && locationTracker.hasLocationPermission()) {
-                val loc = locationTracker.getCurrentLocation()
-                if (loc != null) {
+            if (allowLocation) {
+                if (locationTracker.hasLocationPermission()) {
+                    val loc = locationTracker.getCurrentLocation()
+                    if (loc != null) {
+                        _uiState.update {
+                            it.copy(
+                                userLocation = loc,
+                                hasLocationPermission = true,
+                                locationPermissionDeniedBanner = false,
+                                mapCenter = loc,
+                                mapZoom = 13.0
+                            )
+                        }
+                        searchCategory(PlaceCategory.ATTRACTION)
+                        return@launch
+                    }
                     _uiState.update {
                         it.copy(
-                            userLocation = loc,
-                            hasLocationPermission = true,
-                            mapCenter = loc,
-                            mapZoom = 13.0
+                            userLocation = null,
+                            locationPermissionDeniedBanner = true,
+                            errorMessage = "Your current location could not be verified. Choose a destination instead."
                         )
                     }
-                    searchCategory(PlaceCategory.ATTRACTION)
-                    return@launch
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            userLocation = null,
+                            locationPermissionDeniedBanner = true
+                        )
+                    }
                 }
             }
-            // Fallback gracefully to preferred or default launch destination (Hurghada)
-            searchCategory(PlaceCategory.ATTRACTION)
+            // Never label results from a guessed/default city as nearby to the user.
+            _uiState.update {
+                it.copy(
+                    places = emptyList(),
+                    isLoading = false,
+                    isOfflineCachedFallback = false,
+                    errorMessage = "Location unavailable. Select a destination or search for a city to load real nearby places."
+                )
+            }
         }
     }
 
@@ -403,16 +428,24 @@ class ExploreViewModel(
                 }
             },
             onFailure = { err ->
+                // Cache may contain genuine results from a previous city. Never show
+                // those as nearby to a different search center.
+                val center = _uiState.value.mapCenter
                 val cached = placeRepository.getCachedPlacesFallback()
+                    .map { place ->
+                        place.copy(distanceMeters = GeoUtils.distanceMeters(center, place.coordinates))
+                    }
+                    .filter { (it.distanceMeters ?: Double.MAX_VALUE) <= 25_000.0 }
+                    .sortedBy { it.distanceMeters }
                 _uiState.update {
                     it.copy(
                         places = cached,
                         isLoading = false,
                         isOfflineCachedFallback = cached.isNotEmpty(),
                         errorMessage = if (cached.isNotEmpty()) {
-                            "Offline or network error (${err.localizedMessage ?: "connection issue"}). Showing cached places."
+                            "Live search failed (${err.localizedMessage ?: "connection issue"}). Showing only previously fetched real places within 25 km."
                         } else {
-                            err.localizedMessage ?: "Search failed. Check your connection and retry."
+                            "Live search failed (${err.localizedMessage ?: "connection issue"}). No nearby live or cached places are available."
                         }
                     )
                 }
