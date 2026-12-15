@@ -153,9 +153,9 @@ class OsmDiscoveryProvider(
             if (!query.isNullOrBlank()) {
                 return@withContext searchByText(query, center, bounds, limit)
             }
-            // Broad tourist & local highlights inside visible bounds
-            val queryQl = buildOverpassHighlightsQuery(bounds, limit.coerceIn(1, 40))
-            val list = executeOverpassQuery(queryQl, defaultCategory = PlaceCategory.ATTRACTION)
+            // Broad tourist & local highlights inside visible bounds. This path must
+            // remain useful when Overpass is down, just like category-specific map searches.
+            val list = queryHighlightsWithFallback(center, bounds, limit.coerceIn(1, 40))
             Result.success(rankPlaces(list, "", center))
         } catch (e: CancellationException) {
             throw e
@@ -198,6 +198,39 @@ class OsmDiscoveryProvider(
 
             val nominatimPlaces = try {
                 queryNominatim(fallbackQuery, bounds, limit.coerceAtMost(25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (nominatimPlaces.isNotEmpty()) return nominatimPlaces
+            throw overpassError
+        }
+    }
+
+    /** Fallback for the unfiltered map viewport's broad tourist/local highlights. */
+    private suspend fun queryHighlightsWithFallback(
+        center: GeoPoint,
+        bounds: GeoBoundingBox,
+        limit: Int
+    ): List<Place> {
+        return try {
+            val queryQl = buildOverpassHighlightsQuery(bounds, limit)
+            executeOverpassQuery(queryQl, defaultCategory = PlaceCategory.ATTRACTION)
+        } catch (overpassError: CancellationException) {
+            throw overpassError
+        } catch (overpassError: Exception) {
+            val photonPlaces = try {
+                queryPhoton("tourist attractions restaurants cafes", center, bounds, limit.coerceAtMost(25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (photonPlaces.isNotEmpty()) return photonPlaces
+
+            val nominatimPlaces = try {
+                queryNominatim("tourist attractions restaurants cafes", bounds, limit.coerceAtMost(25))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
