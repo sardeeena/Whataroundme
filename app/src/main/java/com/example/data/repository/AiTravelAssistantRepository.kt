@@ -359,8 +359,8 @@ class AiTravelAssistantRepository(
                 )
                 val days = tripRepository.getDaysSync(trip.id)
                 action.plannedItems.forEach { entry ->
-                    val targetDay = days.firstOrNull { it.dayNumber == entry.dayNumber } ?: days.firstOrNull()
-                    if (targetDay != null) {
+                    val targetDay = days.firstOrNull { it.dayNumber == entry.dayNumber }
+                        ?: error("Planned itinerary day ${entry.dayNumber} does not exist")
                         tripRepository.addItineraryItem(
                             tripId = trip.id,
                             dayId = targetDay.id,
@@ -381,8 +381,8 @@ class AiTravelAssistantRepository(
             }
             is PendingAssistantAction.AddItineraryItemProposal -> {
                 val days = tripRepository.getDaysSync(action.tripId)
-                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber } ?: days.firstOrNull()
-                    ?: error("No days found in active trip")
+                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber }
+                    ?: error("Day ${action.dayNumber} does not exist in active trip")
                 tripRepository.addItineraryItem(
                     tripId = action.tripId,
                     dayId = targetDay.id,
