@@ -325,9 +325,15 @@ class NetworkReliabilityTest {
         assertFalse(aiCfg.isConfigured)
         assertTrue(aiCfg.statusNote.contains("missing", ignoreCase = true))
 
-        // Core local/discovery providers remain enabled even when Firebase is unavailable
+        // Free discovery remains configured independently of paid/approved partner inventory.
         assertTrue(configs.first { it.providerId == "osm_discovery" }.isEnabled)
         assertTrue(configs.first { it.providerId == "osrm_public" }.isEnabled)
+        assertTrue(configs.first { it.providerId == "osm_stay_discovery" }.isConfigured)
+        assertTrue(configs.first { it.providerId == "osm_experience_discovery" }.isConfigured)
+        assertFalse(configs.first { it.providerId == "booking_expedia" }.isConfigured)
+        assertFalse(configs.first { it.providerId == "viator_getyourguide" }.isConfigured)
+        assertTrue(configs.first { it.providerId == "booking_expedia" }.statusNote.contains("Stay discovery is active"))
+        assertTrue(configs.first { it.providerId == "viator_getyourguide" }.statusNote.contains("Local operator/activity discovery is active"))
 
         val osm = zeroThrottleProvider(OkHttpClient())
         val placeRepo = PlaceRepository(osm, db.discoveryLocalDao())
