@@ -37,7 +37,8 @@ class OsmDiscoveryProvider(
     private val client: OkHttpClient = NetworkClients.okHttpClient,
     private val photonThrottler: RequestThrottler = RequestThrottler(750L),
     private val nominatimThrottler: RequestThrottler = RequestThrottler(1_150L),
-    private val overpassThrottler: RequestThrottler = RequestThrottler(900L)
+    private val overpassThrottler: RequestThrottler = RequestThrottler(900L),
+    private val overpassEndpoints: List<String> = DEFAULT_OVERPASS_ENDPOINTS
 ) : PlaceSearchProvider {
 
     override val providerId: String = "osm_discovery"
@@ -48,7 +49,15 @@ class OsmDiscoveryProvider(
         const val OSM_LICENSE = "ODbL 1.0"
         private const val PHOTON_URL = "https://photon.komoot.io/api/"
         private const val NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-        private const val OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+        /**
+         * Independent public Overpass instances. The first is the canonical endpoint; mirrors
+         * are attempted only after transient HTTP/network failures, never for malformed queries.
+         */
+        val DEFAULT_OVERPASS_ENDPOINTS = listOf(
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter"
+        )
     }
 
     override suspend fun searchByText(
@@ -250,17 +259,33 @@ class OsmDiscoveryProvider(
     ): List<Place> = overpassThrottler.throttle {
         val body = "data=${URLEncoder.encode(overpassQl, "UTF-8")}"
             .toRequestBody("application/x-www-form-urlencoded".toMediaType())
-        val request = Request.Builder()
-            .url(OVERPASS_URL)
-            .post(body)
-            .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw ProviderHttpException(response.code, "Overpass API")
+        var lastError: Exception? = null
+
+        for ((index, endpoint) in overpassEndpoints.withIndex()) {
+            try {
+                val request = Request.Builder()
+                    .url(endpoint)
+                    .post(body)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw ProviderHttpException(response.code, "Overpass API")
+                    }
+                    val raw = response.body?.string().orEmpty()
+                    return@throttle parseOverpassJson(raw, defaultCategory)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                val retryable = e !is ProviderHttpException ||
+                    e.statusCode == 429 || e.statusCode in 500..599
+                if (!retryable || index == overpassEndpoints.lastIndex) {
+                    throw e
+                }
             }
-            val raw = response.body?.string().orEmpty()
-            parseOverpassJson(raw, defaultCategory)
         }
+        throw lastError ?: IllegalStateException("No Overpass endpoints are configured.")
     }
 
     private fun isValidCoordinate(lat: Double, lon: Double): Boolean =
