@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.database.WhatAroundMeDatabase
 import com.example.core.model.GeoPoint
+import com.example.core.model.GeoBoundingBox
 import com.example.core.model.PlaceCategory
 import com.example.core.network.MalformedProviderResponseException
 import com.example.core.network.ProviderHttpException
@@ -134,6 +135,42 @@ class NetworkReliabilityTest {
         assertEquals(2, attemptedHosts.size)
         assertTrue(attemptedHosts.first().contains("overpass.primary.test"))
         assertTrue(attemptedHosts.last().contains("overpass.backup.test"))
+    }
+
+    @Test
+    fun `map viewport category search falls back to Photon when all Overpass endpoints return 502`() = runTest {
+        val attemptedHosts = mutableListOf<String>()
+        val client = clientWithHandler { url ->
+            attemptedHosts += url
+            when {
+                url.contains("overpass.map.test") -> jsonResponse(url, 502, """{"error":"bad gateway"}""")
+                url.contains("photon.komoot.io") -> jsonResponse(
+                    url,
+                    200,
+                    """{"features":[{"geometry":{"coordinates":[33.8415,27.2244]},"properties":{"osm_id":902,"osm_type":"N","name":"Viewport Cafe","osm_key":"amenity","osm_value":"cafe"}}]}"""
+                )
+                else -> jsonResponse(url, 404, "{}")
+            }
+        }
+        val provider = OsmDiscoveryProvider(
+            client = client,
+            photonThrottler = RequestThrottler(0L),
+            nominatimThrottler = RequestThrottler(0L),
+            overpassThrottler = RequestThrottler(0L),
+            overpassEndpoints = listOf("https://overpass.map.test/api/interpreter")
+        )
+
+        val result = provider.searchInBounds(
+            query = null,
+            category = PlaceCategory.CAFE,
+            bounds = GeoBoundingBox(27.20, 33.80, 27.25, 33.88),
+            limit = 20
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals("Viewport Cafe", result.getOrThrow().single().name)
+        assertTrue(attemptedHosts.any { it.contains("overpass.map.test") })
+        assertTrue(attemptedHosts.any { it.contains("photon.komoot.io") })
     }
 
     @Test
