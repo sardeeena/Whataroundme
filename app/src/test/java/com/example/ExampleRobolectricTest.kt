@@ -249,6 +249,10 @@ class ExampleRobolectricTest {
         composeTestRule.waitUntil(5_000L) {
             vm.uiState.value.errorMessage != null && !vm.uiState.value.isLoading
         }
+        org.junit.Assert.assertTrue(
+            "No nearby POIs should be shown before a real GPS fix or explicit destination selection.",
+            vm.uiState.value.places.isEmpty()
+        )
         // Test fixture POIs are loaded only after the user explicitly chooses a destination.
         vm.selectDestination(EgyptianDestinations.findById("hurghada")!!)
         composeTestRule.waitUntil(5_000L) {
