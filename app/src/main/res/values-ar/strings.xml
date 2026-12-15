@@ -214,5 +214,7 @@
     <string name="profile_recent_history">سجل البحث والمشاهدات</string>
     <string name="profile_history_empty">لا توجد عمليات بحث حديثة.</string>
     <string name="profile_providers_status">حالة المزودين والبيانات</string>
+    <string name="profile_debug_app_check_title">رمز App Check التجريبي (سجّله في Firebase Console)</string>
+    <string name="profile_debug_app_check_help">انسخ رمز هذا الجهاز وأضفه من Firebase Console ← App Check ← تطبيق Android ← Manage debug tokens. هذا الرمز مخصص لنسخة الاختبار فقط ولا يُستخدم في الإنتاج.</string>
     <string name="profile_version_format">الإصدار %1$s · %2$s</string>
 </resources>
