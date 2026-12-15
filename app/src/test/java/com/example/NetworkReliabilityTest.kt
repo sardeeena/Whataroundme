@@ -174,6 +174,42 @@ class NetworkReliabilityTest {
     }
 
     @Test
+    fun `unfiltered map viewport highlights fall back to Photon when Overpass returns 502`() = runTest {
+        val attemptedHosts = mutableListOf<String>()
+        val client = clientWithHandler { url ->
+            attemptedHosts += url
+            when {
+                url.contains("overpass.map.test") -> jsonResponse(url, 502, """{"error":"bad gateway"}""")
+                url.contains("photon.komoot.io") -> jsonResponse(
+                    url,
+                    200,
+                    """{"features":[{"geometry":{"coordinates":[31.2357,30.0444]},"properties":{"osm_id":903,"osm_type":"N","name":"Cairo Museum","osm_key":"tourism","osm_value":"museum"}}]}"""
+                )
+                else -> jsonResponse(url, 404, "{}")
+            }
+        }
+        val provider = OsmDiscoveryProvider(
+            client = client,
+            photonThrottler = RequestThrottler(0L),
+            nominatimThrottler = RequestThrottler(0L),
+            overpassThrottler = RequestThrottler(0L),
+            overpassEndpoints = listOf("https://overpass.map.test/api/interpreter")
+        )
+
+        val result = provider.searchInBounds(
+            query = null,
+            category = null,
+            bounds = GeoBoundingBox(30.00, 31.20, 30.10, 31.30),
+            limit = 20
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals("Cairo Museum", result.getOrThrow().single().name)
+        assertTrue(attemptedHosts.any { it.contains("overpass.map.test") })
+        assertTrue(attemptedHosts.any { it.contains("photon.komoot.io") })
+    }
+
+    @Test
     fun `osm provider handles HTTP 429 rate limit and falls back to nominatim when photon fails`() = runTest {
         val client = clientWithHandler { url ->
             when {
