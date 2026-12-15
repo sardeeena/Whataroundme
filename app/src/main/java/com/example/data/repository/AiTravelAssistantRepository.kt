@@ -404,10 +404,15 @@ class AiTravelAssistantRepository(
             }
             is PendingAssistantAction.ReorderItineraryProposal -> {
                 val days = tripRepository.getDaysSync(action.tripId)
-                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber } ?: days.firstOrNull()
-                    ?: error("Day not found")
+                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber }
+                    ?: error("Day ${action.dayNumber} does not exist in active trip")
+                val dayItems = tripRepository.getItemsSync(action.tripId).filter { it.dayId == targetDay.id }.sortedBy { it.sortOrder }
+                val index = dayItems.indexOfFirst { it.id == action.itemId }
+                if (index < 0) error("The selected item is not scheduled on the requested day; nothing was reordered.")
+                val destinationIndex = if (action.moveEarlier) index - 1 else index + 1
+                if (destinationIndex !in dayItems.indices) error("The selected item is already at the requested end of the day.")
                 tripRepository.moveItemWithinDay(targetDay.id, action.itemId, action.moveEarlier)
-                "Reordered itinerary on Day ${targetDay.dayNumber}."
+                "Reordered itinerary successfully."
             }
         }
     }
