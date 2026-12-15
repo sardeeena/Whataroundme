@@ -132,10 +132,7 @@ fun WhatAroundMeMapView(
     }
 
     if (!nativeReady) {
-        MapFallbackCanvas(
-            center = center,
-            markers = markers,
-            selectedMarkerId = selectedMarkerId,
+        MapUnavailableNotice(
             attribution = mapRepository.getAttribution(),
             modifier = modifier
         )
@@ -144,6 +141,8 @@ fun WhatAroundMeMapView(
 
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
+    var mapLoadError by remember { mutableStateOf<String?>(null) }
+    var fallbackStyleAttempted by remember { mutableStateOf(false) }
 
     val mapView = remember {
         MapView(context).apply {
@@ -152,20 +151,69 @@ fun WhatAroundMeMapView(
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        // MapView may enter composition after the Activity is already STARTED/RESUMED.
+        // Lifecycle observers do not replay earlier events, so explicitly catch up once.
+        var started = false
+        var resumed = false
+        var destroyed = false
+
+        fun startIfNeeded() {
+            if (!started && !destroyed) {
+                mapView.onStart()
+                started = true
+            }
+        }
+        fun resumeIfNeeded() {
+            startIfNeeded()
+            if (!resumed && !destroyed) {
+                mapView.onResume()
+                resumed = true
+            }
+        }
+        fun pauseIfNeeded() {
+            if (resumed && !destroyed) {
+                mapView.onPause()
+                resumed = false
+            }
+        }
+        fun stopIfNeeded() {
+            pauseIfNeeded()
+            if (started && !destroyed) {
+                mapView.onStop()
+                started = false
+            }
+        }
+
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_START -> startIfNeeded()
+                Lifecycle.Event.ON_RESUME -> resumeIfNeeded()
+                Lifecycle.Event.ON_PAUSE -> pauseIfNeeded()
+                Lifecycle.Event.ON_STOP -> stopIfNeeded()
+                Lifecycle.Event.ON_DESTROY -> {
+                    stopIfNeeded()
+                    if (!destroyed) {
+                        mapView.onDestroy()
+                        destroyed = true
+                    }
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+
+        when {
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> resumeIfNeeded()
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> startIfNeeded()
+        }
+
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            runCatching { mapView.onDestroy() }
+            stopIfNeeded()
+            if (!destroyed) {
+                runCatching { mapView.onDestroy() }
+                destroyed = true
+            }
         }
     }
 
@@ -174,9 +222,12 @@ fun WhatAroundMeMapView(
     LaunchedEffect(mapLibreMap, styleUrl) {
         val map = mapLibreMap ?: return@LaunchedEffect
         styleReady = false
+        mapLoadError = null
+        fallbackStyleAttempted = false
         map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
             installOverlaySourcesAndLayers(style)
             styleReady = true
+            mapLoadError = null
             syncOverlayData(
                 style = style,
                 markers = currentMarkers,
@@ -208,6 +259,37 @@ fun WhatAroundMeMapView(
             modifier = Modifier.fillMaxSize(),
             factory = {
                 mapView.apply {
+                    addOnDidFailLoadingMapListener { errorMessage ->
+                        Log.e(TAG, "MapLibre failed to load map/style: $errorMessage")
+                        val liveMap = mapLibreMap
+                        if (!fallbackStyleAttempted && liveMap != null) {
+                            // Retry once with OpenFreeMap Bright if Liberty/Dark style fails.
+                            fallbackStyleAttempted = true
+                            liveMap.setStyle(
+                                Style.Builder().fromUri("https://tiles.openfreemap.org/styles/bright")
+                            ) { fallbackStyle ->
+                                runCatching {
+                                    installOverlaySourcesAndLayers(fallbackStyle)
+                                    styleReady = true
+                                    mapLoadError = null
+                                    syncOverlayData(
+                                        style = fallbackStyle,
+                                        markers = currentMarkers,
+                                        selectedMarkerId = currentSelectedId,
+                                        route = currentRoute,
+                                        userLoc = currentUserLoc
+                                    )
+                                }.onFailure { installError ->
+                                    mapLoadError = "Fallback map style failed: ${installError.message ?: "unknown error"}"
+                                }
+                            }
+                        } else {
+                            mapLoadError = errorMessage.take(240)
+                        }
+                    }
+                    addOnDidFinishLoadingMapListener {
+                        mapLoadError = null
+                    }
                     getMapAsync { map ->
                         mapLibreMap = map
                         map.uiSettings.apply {
@@ -270,6 +352,32 @@ fun WhatAroundMeMapView(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
             )
+        }
+
+        mapLoadError?.let { error ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(12.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "Live map failed to load",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
         }
     }
 }
@@ -447,10 +555,7 @@ private fun categoryHexColor(category: PlaceCategory): String = when (category.g
 }
 
 @Composable
-private fun MapFallbackCanvas(
-    center: GeoPoint,
-    markers: List<MapMarker>,
-    selectedMarkerId: String?,
+private fun MapUnavailableNotice(
     attribution: String,
     modifier: Modifier = Modifier
 ) {
@@ -461,16 +566,16 @@ private fun MapFallbackCanvas(
     ) {
         Column(
             modifier = Modifier.align(Alignment.Center),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Map Viewport (${String.format(java.util.Locale.US, "%.4f", center.latitude)}, ${String.format(java.util.Locale.US, "%.4f", center.longitude)})",
-                style = MaterialTheme.typography.titleSmall,
+                text = "Live map unavailable",
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "${markers.size} markers · Selected: ${selectedMarkerId ?: "none"}",
+                text = "The MapLibre map engine could not initialize. No simulated map or sample locations are shown.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
