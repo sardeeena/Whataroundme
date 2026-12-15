@@ -13,6 +13,7 @@ import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.SecureRandom
 
 private const val TAG = "AppCheckInit"
 
@@ -71,6 +72,26 @@ object FirebaseRuntimeRegistry {
     internal fun resetForTesting() {
         _status.value = FirebaseRuntimeStatus()
     }
+}
+
+/**
+ * Returns this installation's debug-only App Check token for owner registration in Firebase Console.
+ * Never exposes a token in release builds.
+ */
+fun getDebugAppCheckToken(context: Context): String? {
+    if (!BuildConfig.DEBUG) return null
+    val firebaseApp = runCatching { FirebaseApp.getApps(context).firstOrNull() }.getOrNull() ?: return null
+    val prefs = context.getSharedPreferences(
+        "$DEBUG_STORE_PREFIX${firebaseApp.persistenceKey}",
+        Context.MODE_PRIVATE
+    )
+    return prefs.getString(DEBUG_SECRET_KEY, null)?.takeIf { it.isNotBlank() }
+}
+
+private fun createLocalDebugToken(): String {
+    val bytes = ByteArray(32)
+    SecureRandom().nextBytes(bytes)
+    return bytes.joinToString("") { byte -> "%02x".format(byte) }
 }
 
 internal fun resolveOptionalStringResource(context: Context, resourceName: String): String? {
@@ -133,20 +154,20 @@ fun configureAppCheck(
         }
 
         val status = if (isDebugBuild) {
-            val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)?.takeIf { it.isNotBlank() }
-            if (debugToken != null) {
-                val persistenceKey = firebaseApp.persistenceKey
-                val prefs = context.getSharedPreferences(
-                    "$DEBUG_STORE_PREFIX$persistenceKey",
-                    Context.MODE_PRIVATE
-                )
-                prefs.edit()
-                    .putString(DEBUG_SECRET_KEY, debugToken)
-                    .commit()
-                Log.d(TAG, "App Check debug secret configured successfully.")
-            } else {
-                Log.w(TAG, "No debug token found in Intent extra; using SDK-managed debug token if registered.")
+            val suppliedDebugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)?.takeIf { it.isNotBlank() }
+            val prefs = context.getSharedPreferences(
+                "$DEBUG_STORE_PREFIX${firebaseApp.persistenceKey}",
+                Context.MODE_PRIVATE
+            )
+            // Generate a stable per-installation token so tablet-only developers can register it
+            // without needing Android Studio/ADB Logcat. This token exists only in debug builds.
+            val debugToken = suppliedDebugToken
+                ?: prefs.getString(DEBUG_SECRET_KEY, null)?.takeIf { it.isNotBlank() }
+                ?: createLocalDebugToken()
+            check(prefs.edit().putString(DEBUG_SECRET_KEY, debugToken).commit()) {
+                "Could not persist the local App Check debug token."
             }
+            Log.d(TAG, "A device-specific App Check debug token is ready for Firebase Console registration.")
 
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
@@ -158,12 +179,8 @@ fun configureAppCheck(
                 isDefaultAppInitialized = true,
                 isAppCheckInstalled = true,
                 appCheckMode = AppCheckProviderMode.DEBUG_FACTORY,
-                hasDebugTokenExtra = debugToken != null,
-                diagnosticSummary = if (debugToken != null) {
-                    "Firebase initialized with debug App Check token intent."
-                } else {
-                    "Firebase initialized with DebugAppCheckProviderFactory (device debug token must be registered in Firebase Console)."
-                }
+                hasDebugTokenExtra = suppliedDebugToken != null,
+                diagnosticSummary = "Firebase initialized with a device-specific debug App Check token. Register it in Firebase Console before using Cloud AI."
             )
         } else {
             val siteKey = resolveOptionalStringResource(context, RECAPTCHA_SITE_KEY_RES)
