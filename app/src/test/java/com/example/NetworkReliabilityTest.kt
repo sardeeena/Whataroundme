@@ -99,6 +99,44 @@ class NetworkReliabilityTest {
         )
 
     @Test
+    fun `nearby discovery fails over to a secondary Overpass endpoint after HTTP 502`() = runTest {
+        val attemptedHosts = mutableListOf<String>()
+        val client = clientWithHandler { url ->
+            attemptedHosts += url
+            when {
+                url.contains("overpass.primary.test") -> jsonResponse(url, 502, """{"error":"bad gateway"}""")
+                url.contains("overpass.backup.test") -> jsonResponse(
+                    url,
+                    200,
+                    """{"elements":[{"type":"node","id":901,"lat":27.2244,"lon":33.8415,"tags":{"name":"Backup Cafe","amenity":"cafe"}}]}"""
+                )
+                else -> jsonResponse(url, 404, "{}")
+            }
+        }
+        val provider = OsmDiscoveryProvider(
+            client = client,
+            photonThrottler = RequestThrottler(0L),
+            nominatimThrottler = RequestThrottler(0L),
+            overpassThrottler = RequestThrottler(0L),
+            overpassEndpoints = listOf(
+                "https://overpass.primary.test/api/interpreter",
+                "https://overpass.backup.test/api/interpreter"
+            )
+        )
+
+        val result = provider.searchNearbyCategory(
+            category = PlaceCategory.CAFE,
+            center = GeoPoint(27.22, 33.84)
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals("Backup Cafe", result.getOrThrow().single().name)
+        assertEquals(2, attemptedHosts.size)
+        assertTrue(attemptedHosts.first().contains("overpass.primary.test"))
+        assertTrue(attemptedHosts.last().contains("overpass.backup.test"))
+    }
+
+    @Test
     fun `osm provider handles HTTP 429 rate limit and falls back to nominatim when photon fails`() = runTest {
         val client = clientWithHandler { url ->
             when {
