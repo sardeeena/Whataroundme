@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.common.EgyptianDestinations
 import com.example.core.database.WhatAroundMeDatabase
 import com.example.core.design.WhatAroundMeTheme
 import com.example.core.di.AppContainer
@@ -245,7 +246,14 @@ class ExampleRobolectricTest {
                 )
             }
         }
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(5_000L) {
+            vm.uiState.value.errorMessage != null && !vm.uiState.value.isLoading
+        }
+        // Test fixture POIs are loaded only after the user explicitly chooses a destination.
+        vm.selectDestination(EgyptianDestinations.findById("hurghada")!!)
+        composeTestRule.waitUntil(5_000L) {
+            vm.uiState.value.places.isNotEmpty() && !vm.uiState.value.isLoading
+        }
         composeTestRule.onNodeWithTag("explore_search_input").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dest_chip_cairo").assertIsDisplayed()
         composeTestRule.onNodeWithTag("cat_chip_cafe").assertIsDisplayed()
