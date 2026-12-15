@@ -127,8 +127,22 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run JVM and Robolectric unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+      - name: Run JVM and Robolectric unit tests (retry transient artifact fetch failures)
+        shell: bash
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            echo "Robolectric unit-test attempt ${attempt}/3"
+            if ./gradlew :app:testDebugUnitTest --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Unit tests failed. Retrying once more in case Robolectric's Android runtime artifact endpoint had a transient network failure."
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "::error::Unit tests failed on all three attempts. Review the first failing test and dependency-download error above."
+          exit 1
 
       - name: Run Android Lint (debug)
         run: ./gradlew :app:lintDebug --stacktrace
