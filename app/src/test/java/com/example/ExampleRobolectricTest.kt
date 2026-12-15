@@ -445,21 +445,10 @@ class ExampleRobolectricTest {
         runBlocking { prefsRepo.setAllowForegroundLocation(false) }
 
         val vm = testViewModel { ExploreViewModel(placeRepo, tripRepo, locationTracker, prefsRepo) }
-        composeTestRule.setContent {
-            WhatAroundMeTheme(darkTheme = true, language = AppLanguage.ENGLISH) {
-                ExploreScreen(
-                    viewModel = vm,
-                    mapRepository = mapRepo,
-                    language = AppLanguage.ENGLISH,
-                    distanceUnit = DistanceUnit.KILOMETERS,
-                    isDarkTheme = true,
-                    onOpenAssistant = {}
-                )
-            }
-        }
-        composeTestRule.waitUntil(5_000L) {
-            vm.uiState.value.places.isNotEmpty() && !vm.uiState.value.isLoading
-        }
+
+        // This is a location-privacy ViewModel test, not a discovery/UI loading test.
+        // Avoid waiting for asynchronous Explore rendering or provider results: neither is
+        // required to prove that the disabled preference blocks GPS access.
         vm.centerOnUserLocation()
         composeTestRule.waitUntil(5_000L) {
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
