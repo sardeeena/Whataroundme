@@ -152,20 +152,69 @@ fun WhatAroundMeMapView(
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        // MapView may enter composition after the Activity is already STARTED/RESUMED.
+        // Lifecycle observers do not replay earlier events, so explicitly catch up once.
+        var started = false
+        var resumed = false
+        var destroyed = false
+
+        fun startIfNeeded() {
+            if (!started && !destroyed) {
+                mapView.onStart()
+                started = true
+            }
+        }
+        fun resumeIfNeeded() {
+            startIfNeeded()
+            if (!resumed && !destroyed) {
+                mapView.onResume()
+                resumed = true
+            }
+        }
+        fun pauseIfNeeded() {
+            if (resumed && !destroyed) {
+                mapView.onPause()
+                resumed = false
+            }
+        }
+        fun stopIfNeeded() {
+            pauseIfNeeded()
+            if (started && !destroyed) {
+                mapView.onStop()
+                started = false
+            }
+        }
+
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_START -> startIfNeeded()
+                Lifecycle.Event.ON_RESUME -> resumeIfNeeded()
+                Lifecycle.Event.ON_PAUSE -> pauseIfNeeded()
+                Lifecycle.Event.ON_STOP -> stopIfNeeded()
+                Lifecycle.Event.ON_DESTROY -> {
+                    stopIfNeeded()
+                    if (!destroyed) {
+                        mapView.onDestroy()
+                        destroyed = true
+                    }
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+
+        when {
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> resumeIfNeeded()
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> startIfNeeded()
+        }
+
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            runCatching { mapView.onDestroy() }
+            stopIfNeeded()
+            if (!destroyed) {
+                runCatching { mapView.onDestroy() }
+                destroyed = true
+            }
         }
     }
 
