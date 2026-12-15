@@ -172,6 +172,9 @@ class AiTravelAssistantRepository(
             You are the tool-dispatch planner for 'What around me?', an Egypt-first travel assistant.
             Analyze the user's request and active trip context and choose which real tools to run.
             Never invent hotels, prices, ratings, or confirmation numbers.
+            For REMOVE_ITEM and REORDER_ITEM, use proposedTargetItemTitle only when it uniquely and clearly identifies one existing item in ACTIVE_TRIP_CONTEXT. If the title is missing, vague, or ambiguous, set proposedMutationType to NONE and ask the user which item they mean.
+            For REORDER_ITEM, set proposedMoveDirection to EARLIER or LATER only when the user explicitly requested that direction. Never infer a direction from context; otherwise set proposedMutationType to NONE and ask a clarification.
+            Do not invent target day numbers or substitute another day. Use the actual day number associated with the matched item.
             Respond strictly matching the JSON schema.
             """.trimIndent()
         )
