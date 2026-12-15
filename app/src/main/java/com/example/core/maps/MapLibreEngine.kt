@@ -287,7 +287,7 @@ fun WhatAroundMeMapView(
                             mapLoadError = errorMessage.take(240)
                         }
                     }
-                    addOnDidFinishLoadingMapListener {
+                    addOnDidFinishLoadingStyleListener {
                         mapLoadError = null
                     }
                     getMapAsync { map ->
