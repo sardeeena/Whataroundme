@@ -68,7 +68,7 @@ class LocationTracker(private val context: Context) {
                     if (!cont.isActive) return
                     cont.resume(
                         location
-                            ?.takeIf(::isUsableForegroundFix)
+                            ?.takeIf { isUsableForegroundFix(it) }
                             ?.let { GeoPoint(it.latitude, it.longitude) }
                     )
                 }
