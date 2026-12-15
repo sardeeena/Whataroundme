@@ -128,7 +128,42 @@ class OsmDiscoveryProvider(
     ): Result<List<Place>> = withContext(Dispatchers.IO) {
         try {
             val bounds = GeoUtils.boundingBoxAround(center, radiusMeters / 1000.0)
-            val places = queryOverpass(category, bounds, limit.coerceIn(1, 50))
+            val safeLimit = limit.coerceIn(1, 50)
+            val places = try {
+                queryOverpass(category, bounds, safeLimit)
+            } catch (overpassError: CancellationException) {
+                throw overpassError
+            } catch (overpassError: Exception) {
+                // Overpass can be temporarily overloaded. Try text-geocoder discovery before
+                // returning an error so Nearby Discoveries remains useful during mirror outages.
+                val fallbackQuery = category.osmTags
+                    .map { it.substringAfter("=", it).replace('_', ' ') }
+                    .distinct()
+                    .take(3)
+                    .joinToString(" ")
+                    .ifBlank { category.name.lowercase().replace('_', ' ') }
+
+                val photonPlaces = try {
+                    queryPhoton(fallbackQuery, center, bounds, safeLimit.coerceAtMost(25))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+
+                if (photonPlaces.isNotEmpty()) {
+                    photonPlaces
+                } else {
+                    val nominatimPlaces = try {
+                        queryNominatim(fallbackQuery, bounds, safeLimit.coerceAtMost(25))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    if (nominatimPlaces.isNotEmpty()) nominatimPlaces else throw overpassError
+                }
+            }
             Result.success(rankPlaces(places, "", center))
         } catch (e: CancellationException) {
             throw e
