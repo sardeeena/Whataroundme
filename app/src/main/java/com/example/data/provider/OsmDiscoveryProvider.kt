@@ -129,41 +129,7 @@ class OsmDiscoveryProvider(
         try {
             val bounds = GeoUtils.boundingBoxAround(center, radiusMeters / 1000.0)
             val safeLimit = limit.coerceIn(1, 50)
-            val places = try {
-                queryOverpass(category, bounds, safeLimit)
-            } catch (overpassError: CancellationException) {
-                throw overpassError
-            } catch (overpassError: Exception) {
-                // Overpass can be temporarily overloaded. Try text-geocoder discovery before
-                // returning an error so Nearby Discoveries remains useful during mirror outages.
-                val fallbackQuery = category.osmTags
-                    .map { it.substringAfter("=", it).replace('_', ' ') }
-                    .distinct()
-                    .take(3)
-                    .joinToString(" ")
-                    .ifBlank { category.name.lowercase().replace('_', ' ') }
-
-                val photonPlaces = try {
-                    queryPhoton(fallbackQuery, center, bounds, safeLimit.coerceAtMost(25))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
-
-                if (photonPlaces.isNotEmpty()) {
-                    photonPlaces
-                } else {
-                    val nominatimPlaces = try {
-                        queryNominatim(fallbackQuery, bounds, safeLimit.coerceAtMost(25))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                    if (nominatimPlaces.isNotEmpty()) nominatimPlaces else throw overpassError
-                }
-            }
+            val places = queryCategoryWithFallback(category, center, bounds, safeLimit)
             Result.success(rankPlaces(places, "", center))
         } catch (e: CancellationException) {
             throw e
@@ -181,7 +147,7 @@ class OsmDiscoveryProvider(
         try {
             val center = bounds.center()
             if (category != null && category != PlaceCategory.GENERAL) {
-                val list = queryOverpass(category, bounds, limit.coerceIn(1, 50))
+                val list = queryCategoryWithFallback(category, center, bounds, limit.coerceIn(1, 50))
                 return@withContext Result.success(rankPlaces(list, query.orEmpty(), center))
             }
             if (!query.isNullOrBlank()) {
@@ -195,6 +161,50 @@ class OsmDiscoveryProvider(
             throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Uses tag-accurate Overpass discovery first, then falls back to Photon and Nominatim.
+     * Shared by nearby searches and map-viewport category searches so both paths survive
+     * transient Overpass outages without inventing place records.
+     */
+    private suspend fun queryCategoryWithFallback(
+        category: PlaceCategory,
+        center: GeoPoint,
+        bounds: GeoBoundingBox,
+        limit: Int
+    ): List<Place> {
+        return try {
+            queryOverpass(category, bounds, limit)
+        } catch (overpassError: CancellationException) {
+            throw overpassError
+        } catch (overpassError: Exception) {
+            val fallbackQuery = category.osmTags
+                .map { it.substringAfter("=", it).replace('_', ' ') }
+                .distinct()
+                .take(3)
+                .joinToString(" ")
+                .ifBlank { category.name.lowercase().replace('_', ' ') }
+
+            val photonPlaces = try {
+                queryPhoton(fallbackQuery, center, bounds, limit.coerceAtMost(25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (photonPlaces.isNotEmpty()) return photonPlaces
+
+            val nominatimPlaces = try {
+                queryNominatim(fallbackQuery, bounds, limit.coerceAtMost(25))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (nominatimPlaces.isNotEmpty()) return nominatimPlaces
+            throw overpassError
         }
     }
 
