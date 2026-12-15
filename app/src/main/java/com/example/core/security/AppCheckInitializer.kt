@@ -91,7 +91,7 @@ fun getDebugAppCheckToken(context: Context): String? {
 private fun createLocalDebugToken(): String {
     val bytes = ByteArray(32)
     SecureRandom().nextBytes(bytes)
-    return bytes.joinToString("") { byte -> "%02x".format(byte) }
+    return bytes.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 }
 
 internal fun resolveOptionalStringResource(context: Context, resourceName: String): String? {
