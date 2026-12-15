@@ -13,7 +13,7 @@ import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.security.SecureRandom
+import java.util.UUID
 
 private const val TAG = "AppCheckInit"
 
@@ -88,11 +88,7 @@ fun getDebugAppCheckToken(context: Context): String? {
     return prefs.getString(DEBUG_SECRET_KEY, null)?.takeIf { it.isNotBlank() }
 }
 
-private fun createLocalDebugToken(): String {
-    val bytes = ByteArray(32)
-    SecureRandom().nextBytes(bytes)
-    return bytes.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-}
+private fun createLocalDebugToken(): String = UUID.randomUUID().toString()
 
 internal fun resolveOptionalStringResource(context: Context, resourceName: String): String? {
     val resId = context.resources.getIdentifier(resourceName, "string", context.packageName)
