@@ -256,6 +256,7 @@ class ExampleRobolectricTest {
         // Test fixture POIs are loaded only after the user explicitly chooses a destination.
         vm.selectDestination(EgyptianDestinations.findById("hurghada")!!)
         composeTestRule.waitUntil(5_000L) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
             vm.uiState.value.places.isNotEmpty() && !vm.uiState.value.isLoading
         }
         composeTestRule.onNodeWithTag("explore_search_input").assertIsDisplayed()
