@@ -63,7 +63,20 @@ class HonestAccommodationProvider(
                 out center 40;
             """.trimIndent()
 
-            val places = osmDiscoveryProvider.queryRawOverpass(ql, PlaceCategory.HOTEL)
+            val places = try {
+                osmDiscoveryProvider.queryRawOverpass(ql, PlaceCategory.HOTEL)
+            } catch (overpassError: CancellationException) {
+                throw overpassError
+            } catch (overpassError: Exception) {
+                // Use Photon/Nominatim as a secondary discovery path if all Overpass mirrors fail.
+                val fallback = osmDiscoveryProvider.searchByText(
+                    query = "lodging hotels resorts hostels apartments in ${destination.nameEn}",
+                    center = destination.center,
+                    boundingBox = bounds,
+                    limit = 40
+                )
+                fallback.getOrNull()?.takeIf { it.isNotEmpty() } ?: throw overpassError
+            }
             val mapped = places.map { place ->
                 val type = inferType(place.name)
                 val amenities = inferConservativeAmenities(place.name, type)
@@ -189,7 +202,20 @@ class HonestExperienceProvider(
                 out center ${limit.coerceIn(1, 45)};
             """.trimIndent()
 
-            val places = osmDiscoveryProvider.queryRawOverpass(ql, PlaceCategory.EXCURSION)
+            val places = try {
+                osmDiscoveryProvider.queryRawOverpass(ql, PlaceCategory.EXCURSION)
+            } catch (overpassError: CancellationException) {
+                throw overpassError
+            } catch (overpassError: Exception) {
+                // Keep activity discovery available through text geocoders during Overpass outages.
+                val fallback = osmDiscoveryProvider.searchByText(
+                    query = "tour operators diving centers marinas attractions in ${destination.nameEn}",
+                    center = targetCenter,
+                    boundingBox = bounds,
+                    limit = limit.coerceIn(1, 40)
+                )
+                fallback.getOrNull()?.takeIf { it.isNotEmpty() } ?: throw overpassError
+            }
             val experiences = places.map { place ->
                 val expCategory = inferExperienceCategory(place.name, place.category)
                 val operator = Operator(
