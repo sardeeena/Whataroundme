@@ -11,6 +11,12 @@ on:
       - master
   workflow_dispatch:
 
+# Keep only the newest build for a branch/PR. This prevents stale runs from
+# consuming CI capacity and repeatedly downloading Robolectric's Android runtime.
+concurrency:
+  group: android-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-test-lint:
     name: Build, Unit Tests & Lint
