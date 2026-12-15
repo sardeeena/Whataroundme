@@ -375,7 +375,6 @@ class AiTravelAssistantRepository(
                             currency = action.currency,
                             origin = DataOrigin.AI_SUGGESTION
                         )
-                    }
                 }
                 "Created trip '${trip.name}' with ${action.plannedItems.size} itinerary items."
             }
@@ -399,7 +398,9 @@ class AiTravelAssistantRepository(
                 "Added '${action.entry.title}' to Day ${targetDay.dayNumber}."
             }
             is PendingAssistantAction.RemoveItineraryItemProposal -> {
-                tripRepository.removeItineraryItem(action.itemId)
+                val item = tripRepository.getItemsSync(action.tripId).firstOrNull { it.id == action.itemId }
+                    ?: error("The selected itinerary item no longer exists; nothing was removed.")
+                tripRepository.removeItineraryItem(item.id)
                 "Removed item from itinerary."
             }
             is PendingAssistantAction.ReorderItineraryProposal -> {
