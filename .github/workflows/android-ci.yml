@@ -11,23 +11,28 @@ on:
       - master
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-test-lint:
-    name: Build, Unit Tests & Lint
+    name: Build, Unit Tests, Lint & Dependency Audit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.7.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'
 
@@ -119,7 +124,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
 
       - name: Run JVM and Robolectric unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
@@ -147,6 +152,75 @@ jobs:
       - name: Compile instrumentation tests (androidTest)
         run: ./gradlew :app:compileDebugAndroidTestKotlin --stacktrace
 
+      - name: Audit resolved dependencies against OSV vulnerability database
+        run: |
+          set -euo pipefail
+          mkdir -p app/build/reports/security
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > app/build/reports/security/release-dependencies.txt
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+
+          dep_text = pathlib.Path("app/build/reports/security/release-dependencies.txt").read_text(encoding="utf-8")
+          coord_pattern = re.compile(r"([a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+):([0-9][^\s\(\)\*]+?)(?:\s+->\s+([^\s\(\)\*]+))?(?:\s|\(|$)")
+          coords = {}
+          for line in dep_text.splitlines():
+              m = coord_pattern.search(line)
+              if not m:
+                  continue
+              ga, declared_ver, resolved_ver = m.group(1), m.group(2), m.group(3)
+              version = (resolved_ver or declared_ver).strip()
+              if version and not version.endswith("(*)") and version != "unspecified":
+                  coords[ga] = version
+
+          queries = [
+              {"package": {"name": ga, "ecosystem": "Maven"}, "version": ver}
+              for ga, ver in sorted(coords.items())
+          ]
+          report = {"scanned_packages": len(queries), "vulnerabilities": []}
+
+          for i in range(0, len(queries), 200):
+              batch = {"queries": queries[i:i + 200]}
+              req = urllib.request.Request(
+                  "https://api.osv.dev/v1/querybatch",
+                  data=json.dumps(batch).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      payload = json.loads(resp.read().decode("utf-8"))
+              except urllib.error.URLError as exc:
+                  print(f"::warning::OSV API unreachable ({exc}); skipping live CVE check.", file=sys.stderr)
+                  report["status"] = f"skipped_network: {exc}"
+                  pathlib.Path("app/build/reports/security/osv-report.json").write_text(
+                      json.dumps(report, indent=2), encoding="utf-8"
+                  )
+                  sys.exit(0)
+
+              for q, res in zip(queries[i:i + 200], payload.get("results", [])):
+                  for vuln in res.get("vulns", []):
+                      report["vulnerabilities"].append({
+                          "package": q["package"]["name"],
+                          "version": q["version"],
+                          "id": vuln.get("id"),
+                      })
+
+          report["status"] = "failed" if report["vulnerabilities"] else "passed"
+          pathlib.Path("app/build/reports/security/osv-report.json").write_text(
+              json.dumps(report, indent=2), encoding="utf-8"
+          )
+          print(f"Scanned {len(queries)} resolved Maven artifacts via OSV.dev; advisories found: {len(report['vulnerabilities'])}.")
+          if report["vulnerabilities"]:
+              for item in report["vulnerabilities"]:
+                  print(f"ERROR: Vulnerable dependency {item['package']}:{item['version']} -> {item['id']}", file=sys.stderr)
+              sys.exit(1)
+          PY
+
       - name: Verify release Google Services & R8 (when Firebase config is available)
         run: |
           if [ -f app/google-services.json ]; then
@@ -166,7 +240,7 @@ jobs:
 
       - name: Upload unit test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-results-debug
           path: |
@@ -176,15 +250,23 @@ jobs:
 
       - name: Upload Android Lint report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: lint-report-debug
           path: app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
 
+      - name: Upload dependency security audit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dependency-security-audit
+          path: app/build/reports/security/
+          if-no-files-found: ignore
+
       - name: Upload debug APK
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk

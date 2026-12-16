@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.outlined.Bed
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -31,12 +33,10 @@ import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.Hotel
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -156,7 +156,7 @@ fun StayScreen(
                         selected = !state.showMapMode,
                         onClick = { viewModel.toggleMapMode(false) },
                         shape = SegmentedButtonDefaults.itemShape(0, 2),
-                        icon = { Icon(Icons.Rounded.List, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        icon = { Icon(Icons.AutoMirrored.Rounded.List, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     ) { Text(stringResource(R.string.action_open_list)) }
                     SegmentedButton(
                         selected = state.showMapMode,
@@ -402,7 +402,7 @@ fun StayScreen(
                     onClick = { IntentActions.openHttpsUrl(context, viewModel.getPartnerUrl(prop)) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.stay_open_partner_booking))
                 }
@@ -568,7 +568,7 @@ private fun AccommodationCard(
                     modifier = Modifier.weight(1f)
                 )
                 FilledTonalButton(onClick = onOpenPartner) {
-                    Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(15.dp))
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.stay_partner_rates_cta))
                 }

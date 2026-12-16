@@ -194,8 +194,15 @@
     <string name="assistant_input_hint">اطلب تخطيط رحلة أو البحث عن أماكن أو تعديل البرنامج…</string>
     <string name="assistant_confirm_action">تأكيد الإجراء</string>
     <string name="assistant_decline_action">رفض</string>
+    <string name="assistant_edit_details">تعديل التفاصيل</string>
     <string name="assistant_grounding_notice">يتم التمييز بوضوح بين البيانات الموثقة والتقديرات واقتراحات الذكاء الاصطناعي. التعديلات المهمة تتطلب موافقتك.</string>
     <string name="assistant_send_cd">إرسال</string>
+    <string name="assistant_assumed_badge">افتراضي تقديري</string>
+    <string name="assistant_user_value_badge">من طلبك</string>
+    <string name="assistant_assumptions_notice">تمت تعبئة بعض تفاصيل الرحلة بقيم افتراضية تقديرية. راجعها أو عدّلها قبل الحفظ:</string>
+    <string name="assistant_edit_proposal_title">مراجعة وتعديل تفاصيل الرحلة</string>
+    <string name="assistant_adults_label">البالغون</string>
+    <string name="assistant_char_count_format">%1$d / %2$d</string>
 
     <!-- Profile -->
     <string name="profile_title">الملف الشخصي والتفضيلات</string>
@@ -209,6 +216,9 @@
     <string name="profile_location_privacy">الموقع والخصوصية</string>
     <string name="profile_foreground_location_title">الموقع أثناء الاستخدام فقط</string>
     <string name="profile_foreground_location_subtitle">لا يوجد تتبع في الخلفية. يعمل التطبيق بالكامل عبر البحث اليدوي عن المدن عند التعطيل.</string>
+    <string name="profile_privacy_policy_button">سياسة الخصوصية والتعامل مع البيانات</string>
+    <string name="profile_privacy_policy_title">سياسة الخصوصية والتعامل مع البيانات</string>
+    <string name="profile_privacy_policy_body">• التخزين المحلي أولاً: تُحفظ رحلاتك وبرنامجك اليومي ومصروفاتك وملاحظاتك ومفضلاتك وسجل البحث ومراجع الحجوزات المسجلة محلياً على جهازك في قاعدة بيانات Room SQLite.\n\n• الموقع أثناء الاستخدام فقط: يُطلب الموقع الجغرافي فقط أثناء فتح التطبيق وبعد موافقتك وتفعيل خيار الموقع. لا يستخدم التطبيق أي تتبع في الخلفية، ويعمل البحث اليدوي بنسبة 100% دون GPS.\n\n• مساعد السفر الذكي: عند إرسال طلب، يتم إرسال رسالتك وتفضيل العملة وملخص الرحلة النشطة ونتائج أدوات OpenStreetMap/OSRM فقط عبر Firebase AI Logic المحمي بـ App Check.\n\n• النسخ الاحتياطي: يحفظ النسخ الاحتياطي القياسي في أندرويد قاعدة بيانات الرحلات والتفضيلات، بينما يتم استبعاد بيانات App Check وذاكرة التخزين المؤقت للخرائط والشبكة.\n\n• تحكمك الكامل: يمكنك تعطيل الوصول للموقع أعلاه أو مسح سجل البحث أو حذف أي رحلة أو ملاحظة أو حجز في أي وقت. لا يتم جمع أو تخزين أي بيانات بطاقات دفع.\n\n• رابط السياسة العام: سينشر مالك التطبيق رابط سياسة الخصوصية الخارجي المعتمد بالتزامن مع الإصدار العام.</string>
     <string name="profile_favorites">المفضلة المحفوظة</string>
     <string name="profile_favorites_empty">لا توجد عناصر مفضلة بعد. اضغط على أيقونة الحفظ على أي مكان في استكشف.</string>
     <string name="profile_recent_history">سجل البحث والمشاهدات</string>

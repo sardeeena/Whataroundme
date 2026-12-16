@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.common.EgyptianDestinations
 import com.example.core.common.SearchNormalizer
-import com.example.core.location.LocationTracker
+import com.example.core.location.ForegroundLocationProvider
 import com.example.core.model.Destination
 import com.example.core.model.GeoBoundingBox
 import com.example.core.model.GeoPoint
@@ -57,7 +57,7 @@ data class ExploreUiState(
 class ExploreViewModel(
     private val placeRepository: PlaceRepository,
     private val tripRepository: TripRepository,
-    private val locationTracker: LocationTracker,
+    private val locationTracker: ForegroundLocationProvider,
     private val preferencesRepository: PreferencesRepository? = null
 ) : ViewModel() {
 

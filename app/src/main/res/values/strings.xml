@@ -194,8 +194,15 @@
     <string name="assistant_input_hint">Ask to plan a trip, find places, or edit your itinerary…</string>
     <string name="assistant_confirm_action">Confirm Action</string>
     <string name="assistant_decline_action">Decline</string>
+    <string name="assistant_edit_details">Edit Details</string>
     <string name="assistant_grounding_notice">Verified provider facts, estimates, and AI suggestions are labeled distinctly. Consequential trip changes require your confirmation.</string>
     <string name="assistant_send_cd">Send</string>
+    <string name="assistant_assumed_badge">Default assumption</string>
+    <string name="assistant_user_value_badge">From request</string>
+    <string name="assistant_assumptions_notice">Some trip details were pre-filled with estimated defaults. Review or edit before saving:</string>
+    <string name="assistant_edit_proposal_title">Review &amp; Edit Trip Details</string>
+    <string name="assistant_adults_label">Adults</string>
+    <string name="assistant_char_count_format">%1$d / %2$d</string>
 
     <!-- Profile -->
     <string name="profile_title">Profile &amp; Preferences</string>
@@ -209,6 +216,9 @@
     <string name="profile_location_privacy">Location &amp; Privacy</string>
     <string name="profile_foreground_location_title">Foreground Location Only</string>
     <string name="profile_foreground_location_subtitle">No background tracking. App works fully with manual city search if disabled.</string>
+    <string name="profile_privacy_policy_button">Privacy Policy &amp; Data Handling</string>
+    <string name="profile_privacy_policy_title">Privacy Policy &amp; Data Handling</string>
+    <string name="profile_privacy_policy_body">• Local-first storage: Your trips, itinerary items, expenses, notes, favorites, search history, and user-reported booking references are saved locally on your device in Room SQLite.\n\n• Foreground location only: Location is requested only while the app is open when you grant permission and enable Location Access. No background location permission is declared or used. Manual search works 100% without GPS.\n\n• AI Travel Assistant: When you submit a prompt, only your message, currency preference, active trip summary, and discovered OpenStreetMap/OSRM tool results are sent via Firebase AI Logic (protected by App Check).\n\n• Device backups: Standard Android Auto Backup preserves your Room database and app preferences, while App Check debug preferences and ephemeral map/network caches are excluded.\n\n• Your controls: You can disable foreground location access above, clear search history, or delete any trip, note, booking, or favorite at any time. No payment card numbers are ever collected or stored.\n\n• Public policy link: External hosted Privacy Policy URL will be published by the app owner alongside release distribution.</string>
     <string name="profile_favorites">Saved Favorites</string>
     <string name="profile_favorites_empty">No saved favorites yet. Tap the bookmark icon on any place in Explore.</string>
     <string name="profile_recent_history">Search History &amp; Recent</string>

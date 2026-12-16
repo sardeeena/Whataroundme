@@ -274,16 +274,17 @@ class TripRepository(private val tripDao: TripDao) {
         tripDao.deleteItineraryItem(itemId)
     }
 
-    suspend fun moveItemWithinDay(dayId: String, itemId: String, moveUp: Boolean) {
+    suspend fun moveItemWithinDay(dayId: String, itemId: String, moveUp: Boolean): Boolean {
         val items = tripDao.getDayItemsSync(dayId).map { it.toDomain() }.toMutableList()
         val index = items.indexOfFirst { it.id == itemId }
-        if (index == -1) return
+        if (index == -1) return false
         val targetIndex = if (moveUp) index - 1 else index + 1
-        if (targetIndex !in items.indices) return
+        if (targetIndex !in items.indices) return false
         val item = items.removeAt(index)
         items.add(targetIndex, item)
         val reordered = items.mapIndexed { i, it -> it.copy(sortOrder = i).toEntity() }
         tripDao.replaceDayItemOrdering(reordered)
+        return true
     }
 
     suspend fun moveItemToAnotherDay(item: ItineraryItem, newDayId: String) {

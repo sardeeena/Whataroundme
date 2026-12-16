@@ -21,18 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Sailing
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Chat
-import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -132,7 +132,7 @@ fun ExperiencesScreen(
                         selected = !state.showMapMode,
                         onClick = { viewModel.toggleMapMode(false) },
                         shape = SegmentedButtonDefaults.itemShape(0, 2),
-                        icon = { Icon(Icons.Rounded.List, null, modifier = Modifier.size(16.dp)) }
+                        icon = { Icon(Icons.AutoMirrored.Rounded.List, null, modifier = Modifier.size(16.dp)) }
                     ) { Text(stringResource(R.string.action_open_list)) }
                     SegmentedButton(
                         selected = state.showMapMode,
@@ -274,7 +274,7 @@ fun ExperiencesScreen(
                     onClick = { IntentActions.openHttpsUrl(context, viewModel.buildExternalPartnerUrl(exp)) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.experiences_partner_check_full))
                 }
@@ -300,7 +300,7 @@ fun ExperiencesScreen(
                             Text(stringResource(R.string.action_call))
                         }
                         OutlinedButton(onClick = { IntentActions.openWhatsApp(context, phone, "Hello, inquiring about ${exp.title}") }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Chat, null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Chat, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.action_whatsapp))
                         }
@@ -425,7 +425,7 @@ private fun ExperienceCard(
                     modifier = Modifier.weight(1f)
                 )
                 FilledTonalButton(onClick = onExternalSearch) {
-                    Icon(Icons.Outlined.OpenInNew, null, modifier = Modifier.size(15.dp))
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.experiences_partner_check_short))
                 }

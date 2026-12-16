@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -40,23 +43,31 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.design.AmberWarning
 import com.example.core.design.DataOriginBadge
 import com.example.core.design.EmeraldStatus
 import com.example.core.design.HonestDisclosureBanner
+import com.example.core.design.LocalizedAlertDialog
 import com.example.core.model.AppLanguage
 import com.example.core.model.DataOrigin
+import com.example.data.repository.PendingAssistantAction
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -90,6 +101,8 @@ fun TravelAssistantScreen(
             "Find family-friendly hotels near the beach in Hurghada."
         )
     }
+
+    var editingMessageId by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -176,7 +189,8 @@ fun TravelAssistantScreen(
                     }
                     items(starterPrompts) { prompt ->
                         Surface(
-                            onClick = { viewModel.sendPrompt(prompt, currency) },
+                            onClick = { viewModel.sendPrompt(prompt, currency, language) },
+                            enabled = !state.isBusy,
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
@@ -196,7 +210,8 @@ fun TravelAssistantScreen(
                         message = msg,
                         language = language,
                         onConfirm = { viewModel.confirmPendingAction(msg.id) },
-                        onDecline = { viewModel.declinePendingAction(msg.id) }
+                        onDecline = { viewModel.declinePendingAction(msg.id) },
+                        onEditProposal = { editingMessageId = msg.id }
                     )
                 }
 
@@ -236,7 +251,8 @@ fun TravelAssistantScreen(
                     item {
                         HonestDisclosureBanner(
                             text = err,
-                            accentColor = MaterialTheme.colorScheme.error
+                            accentColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("assistant_error_banner")
                         )
                     }
                 }
@@ -259,27 +275,63 @@ fun TravelAssistantScreen(
                         onValueChange = { viewModel.onInputChanged(it) },
                         placeholder = { Text(stringResource(R.string.assistant_input_hint)) },
                         maxLines = 3,
+                        isError = state.inputText.length > TravelAssistantViewModel.MAX_PROMPT_LENGTH,
+                        supportingText = {
+                            Text(
+                                stringResource(
+                                    R.string.assistant_char_count_format,
+                                    state.inputText.length,
+                                    TravelAssistantViewModel.MAX_PROMPT_LENGTH
+                                )
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { viewModel.sendPrompt(currency = currency) }),
+                        keyboardActions = KeyboardActions(onSend = { viewModel.sendPrompt(currency = currency, language = language) }),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("assistant_input")
                     )
                     IconButton(
-                        onClick = { viewModel.sendPrompt(currency = currency) },
-                        enabled = !state.isBusy && state.inputText.isNotBlank(),
+                        onClick = { viewModel.sendPrompt(currency = currency, language = language) },
+                        enabled = !state.isBusy,
                         modifier = Modifier.testTag("assistant_send_button")
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.Send,
                             contentDescription = stringResource(R.string.assistant_send_cd),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = if (!state.isBusy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
         }
+    }
+
+    val targetEditMessage = editingMessageId?.let { id -> state.messages.firstOrNull { it.id == id } }
+    val targetEditProposal = targetEditMessage?.pendingAction as? PendingAssistantAction.CreateTripProposal
+    if (targetEditMessage != null && targetEditProposal != null) {
+        EditTripProposalDialog(
+            proposal = targetEditProposal,
+            language = language,
+            onDismiss = { editingMessageId = null },
+            onSave = { tripName, startDate, endDate, budget, editedCurrency, adults ->
+                val validationError = viewModel.updatePendingTripProposal(
+                    messageId = targetEditMessage.id,
+                    tripName = tripName,
+                    startDateIso = startDate,
+                    endDateIso = endDate,
+                    budget = budget,
+                    currency = editedCurrency,
+                    adults = adults,
+                    language = language
+                )
+                if (validationError == null) {
+                    editingMessageId = null
+                }
+                validationError
+            }
+        )
     }
 }
 
@@ -289,7 +341,8 @@ private fun AssistantMessageBubble(
     message: AssistantChatMessage,
     language: AppLanguage,
     onConfirm: () -> Unit,
-    onDecline: () -> Unit
+    onDecline: () -> Unit,
+    onEditProposal: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -340,6 +393,45 @@ private fun AssistantMessageBubble(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(action.summaryTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         Text(action.summaryDetail, style = MaterialTheme.typography.bodySmall)
+
+                        if (action is PendingAssistantAction.CreateTripProposal) {
+                            if (action.assumptions.hasAnyAssumedField()) {
+                                Text(
+                                    text = stringResource(R.string.assistant_assumptions_notice),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AmberWarning,
+                                    modifier = Modifier.testTag("assistant_assumptions_notice")
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                ProposalSourceRow(
+                                    label = "${stringResource(R.string.trip_start_date)}: ${action.startDateIso} → ${action.endDateIso}",
+                                    isAssumed = action.assumptions.isStartDateAssumed || action.assumptions.isDaysCountAssumed
+                                )
+                                ProposalSourceRow(
+                                    label = "${stringResource(R.string.trip_budget_label)}: ${action.budget} ${action.currency}",
+                                    isAssumed = action.assumptions.isBudgetAssumed || action.assumptions.isCurrencyAssumed
+                                )
+                                ProposalSourceRow(
+                                    label = "${stringResource(R.string.assistant_adults_label)}: ${action.adults}",
+                                    isAssumed = action.assumptions.isAdultsAssumed
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onEditProposal,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("assistant_edit_proposal_button")
+                            ) {
+                                Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.assistant_edit_details))
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = onConfirm,
@@ -351,7 +443,7 @@ private fun AssistantMessageBubble(
                             }
                             OutlinedButton(
                                 onClick = onDecline,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).testTag("assistant_decline_action")
                             ) {
                                 Icon(Icons.Rounded.Close, null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -371,4 +463,126 @@ private fun AssistantMessageBubble(
             }
         }
     }
+}
+
+@Composable
+private fun ProposalSourceRow(label: String, isAssumed: Boolean) {
+    val badgeText = if (isAssumed) {
+        stringResource(R.string.assistant_assumed_badge)
+    } else {
+        stringResource(R.string.assistant_user_value_badge)
+    }
+    val tint = if (isAssumed) AmberWarning else EmeraldStatus
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = tint.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.4f))
+    ) {
+        Text(
+            text = "$label · $badgeText",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun EditTripProposalDialog(
+    proposal: PendingAssistantAction.CreateTripProposal,
+    language: AppLanguage,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, Double, String, Int) -> String?
+) {
+    var tripName by remember(proposal) { mutableStateOf(proposal.tripName) }
+    var startDate by remember(proposal) { mutableStateOf(proposal.startDateIso) }
+    var endDate by remember(proposal) { mutableStateOf(proposal.endDateIso) }
+    var budgetText by remember(proposal) { mutableStateOf(proposal.budget.toString()) }
+    var currency by remember(proposal) { mutableStateOf(proposal.currency) }
+    var adultsText by remember(proposal) { mutableStateOf(proposal.adults.toString()) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    LocalizedAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.assistant_edit_proposal_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                validationError?.let { err ->
+                    Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedTextField(
+                    value = tripName,
+                    onValueChange = { tripName = it },
+                    label = { Text(stringResource(R.string.trip_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("proposal_edit_name")
+                )
+                OutlinedTextField(
+                    value = startDate,
+                    onValueChange = { startDate = it },
+                    label = { Text(stringResource(R.string.trip_start_date)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("proposal_edit_start")
+                )
+                OutlinedTextField(
+                    value = endDate,
+                    onValueChange = { endDate = it },
+                    label = { Text(stringResource(R.string.trip_end_date)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("proposal_edit_end")
+                )
+                OutlinedTextField(
+                    value = budgetText,
+                    onValueChange = { budgetText = it },
+                    label = { Text(stringResource(R.string.trip_budget_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("proposal_edit_budget")
+                )
+                OutlinedTextField(
+                    value = currency,
+                    onValueChange = { currency = it },
+                    label = { Text(stringResource(R.string.trip_currency_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("proposal_edit_currency")
+                )
+                OutlinedTextField(
+                    value = adultsText,
+                    onValueChange = { adultsText = it },
+                    label = { Text(stringResource(R.string.assistant_adults_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("proposal_edit_adults")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsedBudget = budgetText.trim().toDoubleOrNull() ?: Double.NaN
+                    val parsedAdults = adultsText.trim().toIntOrNull() ?: -1
+                    if (parsedAdults !in 1..20) {
+                        validationError = if (language == AppLanguage.ARABIC) {
+                            "أدخل عدداً صحيحاً للبالغين بين 1 و 20."
+                        } else {
+                            "Enter a whole number of adults between 1 and 20."
+                        }
+                        return@Button
+                    }
+                    validationError = onSave(tripName, startDate, endDate, parsedBudget, currency, parsedAdults)
+                },
+                modifier = Modifier.testTag("proposal_edit_save")
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
 }

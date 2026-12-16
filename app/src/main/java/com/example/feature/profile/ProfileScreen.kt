@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -30,12 +33,16 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -46,6 +53,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.core.design.AmberWarning
 import com.example.core.design.EmeraldStatus
+import com.example.core.design.LocalizedAlertDialog
 import com.example.core.model.AppLanguage
 import com.example.core.model.DistanceUnit
 import com.example.core.model.SupportedCurrency
@@ -61,6 +69,7 @@ fun ProfileScreen(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val providerStatuses by viewModel.providerStatuses.collectAsStateWithLifecycle()
+    var showPrivacyDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -166,6 +175,16 @@ fun ProfileScreen(
                         modifier = Modifier.testTag("profile_location_switch")
                     )
                 }
+                OutlinedButton(
+                    onClick = { showPrivacyDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_privacy_policy_button")
+                ) {
+                    Icon(Icons.Outlined.Policy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(stringResource(R.string.profile_privacy_policy_button))
+                }
             }
         }
 
@@ -251,6 +270,29 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showPrivacyDialog) {
+        LocalizedAlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = { Text(stringResource(R.string.profile_privacy_policy_title)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(R.string.profile_privacy_policy_body),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showPrivacyDialog = false },
+                    modifier = Modifier.testTag("privacy_policy_close_button")
+                ) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        )
     }
 }
 

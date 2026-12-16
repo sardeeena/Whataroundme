@@ -24,8 +24,9 @@ Codename: `what-around-me` · Native Android (Kotlin + Jetpack Compose + Materia
 - **UI**: Jetpack Compose BOM `2024.09.00`, Material 3, Navigation Compose `2.8.9` (`@Serializable` type-safe routes)
 - **Database & Preferences**: Room `2.7.0` (KSP schema export, v1), DataStore Preferences `1.1.7`
 - **Maps & Location**: MapLibre Native Android SDK OpenGL `13.8.0` (`org.maplibre.gl:android-sdk-opengl`), Google Play Services Location `21.3.0`
-- **Networking**: OkHttp `4.10.0` with `HttpLoggingInterceptor`, HTTPS enforcement, OSM-compliant `User-Agent`, and per-host `RequestThrottler` (unused Coil/Retrofit/Moshi dependencies remain commented out to minimize APK size)
-- **AI**: Firebase BoM `35.1.0` (`firebase-ai`, `firebase-appcheck-recaptcha`, `firebase-appcheck-debug`)
+- **Networking**: OkHttp `4.12.0` with `HttpLoggingInterceptor`, HTTPS enforcement, OSM-compliant `User-Agent`, and per-host `RequestThrottler` (unused Coil/Retrofit/Moshi dependencies remain commented out to minimize APK size)
+- **AI**: Firebase BoM `35.1.0` (`firebase-ai`, `firebase-appcheck-recaptcha`, `firebase-appcheck-debug`), protected by prompt limits/cooldowns, strict itinerary mutation validation, and editable trip defaults
+- **Privacy & Security**: Foreground-only location honored in both Explore & Travel Assistant via `PreferencesRepository`, bilingual in-app Privacy Policy dialog in Profile, SHA-pinned CI + OSV dependency scan (`.github/workflows/android-ci.yml`), and fail-closed manual release workflow (`.github/workflows/android-release.yml`)
 - **Release Optimization**: `isMinifyEnabled = true` and `isShrinkResources = true` for `release` builds with R8/ProGuard rules in `app/proguard-rules.pro`
 - **Testing**: JUnit `4.13.2`, Robolectric `4.16.1`, Compose UI Test, Kotlinx Coroutines Test `1.10.2`, AndroidX Instrumentation Test (`compileDebugAndroidTestKotlin`)
 
@@ -36,8 +37,8 @@ Codename: `what-around-me` · Native Android (Kotlin + Jetpack Compose + Materia
 ## Build & Test Instructions
 
 ```bash
-# Run 47 JVM unit, Room in-memory database, network resilience, and Robolectric Compose UI tests
-./gradlew :app:testDebugUnitTest
+# Run 57 JVM unit, Room in-memory/file-backed database, network resilience, security/privacy, and Robolectric Compose UI tests
+GRADLE_USER_HOME=/root/.gradle JAVA_TOOL_OPTIONS="-Duser.home=/home/appuser" ./gradlew :app:testDebugUnitTest
 
 # Compile Android instrumentation tests, run Lint, and assemble debug APK
 ./gradlew :app:compileDebugAndroidTestKotlin :app:lintDebug :app:assembleDebug

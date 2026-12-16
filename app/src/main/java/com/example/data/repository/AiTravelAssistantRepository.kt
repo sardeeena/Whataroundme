@@ -9,12 +9,15 @@ import com.example.core.model.DataOrigin
 import com.example.core.model.Experience
 import com.example.core.model.ExperienceCategory
 import com.example.core.model.GeoPoint
+import com.example.core.model.ItineraryItem
 import com.example.core.model.ItineraryItemType
 import com.example.core.model.Place
 import com.example.core.model.Trip
+import com.example.core.model.TripDay
 import com.example.core.providers.RoutingProvider
 import com.example.core.security.FirebaseRuntimeRegistry
 import com.example.core.security.FirebaseRuntimeStatus
+import com.example.core.security.SecurityValidators
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -54,6 +57,19 @@ sealed interface AssistantStreamEvent {
     data class Failed(val message: String) : AssistantStreamEvent
 }
 
+data class TripProposalFieldAssumptions(
+    val isTripNameAssumed: Boolean = false,
+    val isStartDateAssumed: Boolean = false,
+    val isDaysCountAssumed: Boolean = false,
+    val isBudgetAssumed: Boolean = false,
+    val isCurrencyAssumed: Boolean = false,
+    val isAdultsAssumed: Boolean = false
+) {
+    fun hasAnyAssumedField(): Boolean =
+        isTripNameAssumed || isStartDateAssumed || isDaysCountAssumed ||
+            isBudgetAssumed || isCurrencyAssumed || isAdultsAssumed
+}
+
 sealed interface PendingAssistantAction {
     val summaryTitle: String
     val summaryDetail: String
@@ -68,7 +84,8 @@ sealed interface PendingAssistantAction {
         val budget: Double,
         val currency: String,
         val adults: Int,
-        val plannedItems: List<ProposedItineraryEntry>
+        val plannedItems: List<ProposedItineraryEntry>,
+        val assumptions: TripProposalFieldAssumptions = TripProposalFieldAssumptions()
     ) : PendingAssistantAction
 
     data class AddItineraryItemProposal(
@@ -111,7 +128,7 @@ data class ProposedItineraryEntry(
  * Grounds Gemini responses in real discovery tools (OSM, OSRM, Room Trips).
  * Uses Firebase AI Logic (gemini-4-hydrogen + gemini-3.5-flash-lite failover).
  */
-class AiTravelAssistantRepository(
+open class AiTravelAssistantRepository(
     private val placeRepository: PlaceRepository,
     private val stayRepository: StayRepository,
     private val experienceRepository: ExperienceRepository,
@@ -123,6 +140,10 @@ class AiTravelAssistantRepository(
         private const val TAG = "AiTravelAssistant"
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
+        const val MAX_PROMPT_LENGTH = 1000
+        const val MAX_PLANNER_JSON_CHARS = 16_384
+        const val MAX_AI_RESPONSE_CHARS = 32_768
+        const val MIN_TARGET_HINT_LENGTH = 3
 
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
         private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -145,22 +166,31 @@ class AiTravelAssistantRepository(
                 description = "Use CREATE_TRIP, ADD_ITEM, REMOVE_ITEM, or REORDER_ITEM only when user explicitly asks to create or modify a trip."
             ),
             "proposedTripName" to Schema.string(nullable = true),
-            "proposedDaysCount" to Schema.integer(nullable = true),
-            "proposedBudget" to Schema.double(nullable = true),
-            "proposedCurrency" to Schema.string(nullable = true),
+            "proposedStartDateIso" to Schema.string(description = "YYYY-MM-DD start date ONLY if explicitly provided by the user", nullable = true),
+            "proposedDaysCount" to Schema.integer(description = "Day count ONLY if explicitly provided by the user", nullable = true),
+            "proposedBudget" to Schema.double(description = "Total budget ONLY if explicitly provided by the user", nullable = true),
+            "proposedCurrency" to Schema.string(description = "Currency code ONLY if explicitly provided by the user", nullable = true),
+            "proposedAdults" to Schema.integer(description = "Adult traveler count ONLY if explicitly provided by the user", nullable = true),
             "proposedTargetDayNumber" to Schema.integer(nullable = true),
-            "proposedTargetItemTitle" to Schema.string(nullable = true)
+            "proposedTargetItemTitle" to Schema.string(description = "Exact itinerary item title matching ACTIVE_TRIP_CONTEXT items for REMOVE_ITEM or REORDER_ITEM", nullable = true),
+            "proposedMoveDirection" to Schema.enumeration(
+                values = listOf("EARLIER", "LATER"),
+                description = "For REORDER_ITEM only: EARLIER moves an item earlier/up in the day, LATER moves it later/down."
+            )
         ),
         optionalProperties = listOf(
             "destinationQuery",
             "searchPlacesQuery",
             "searchExperiencesQuery",
             "proposedTripName",
+            "proposedStartDateIso",
             "proposedDaysCount",
             "proposedBudget",
             "proposedCurrency",
+            "proposedAdults",
             "proposedTargetDayNumber",
-            "proposedTargetItemTitle"
+            "proposedTargetItemTitle",
+            "proposedMoveDirection"
         )
     )
 
@@ -170,6 +200,8 @@ class AiTravelAssistantRepository(
             You are the tool-dispatch planner for 'What around me?', an Egypt-first travel assistant.
             Analyze the user's request and active trip context and choose which real tools to run.
             Never invent hotels, prices, ratings, or confirmation numbers.
+            Only populate proposedStartDateIso, proposedDaysCount, proposedBudget, proposedCurrency, or proposedAdults when the user explicitly supplied them; otherwise leave them null.
+            For REMOVE_ITEM or REORDER_ITEM, copy the exact matching item title from ACTIVE_TRIP_CONTEXT into proposedTargetItemTitle, and for REORDER_ITEM set proposedMoveDirection to EARLIER or LATER. If the target item or direction is unclear, leave proposedMutationType as NONE.
             Respond strictly matching the JSON schema.
             """.trimIndent()
         )
@@ -184,12 +216,14 @@ class AiTravelAssistantRepository(
             2. NEVER invent hotel names, operators, addresses, prices, ratings, availability, or booking confirmation numbers.
             3. Clearly label:
                - [OpenStreetMap Data] for places/lodging/operators discovered from OSM
-               - [Estimated] for any rough travel budget guidance or straight-line fallback
+               - [Estimated] for any rough travel budget guidance, assumed defaults (such as default start dates, trip durations, guest counts, or placeholder budgets), or straight-line fallback
                - [AI Suggestion] for day-by-day sequencing advice
                - [Partner Link Required] whenever live room rates/availability require opening Booking.com/Expedia/Viator/GetYourGuide
-            4. If the user wrote in Arabic, reply fluently in natural Arabic. Otherwise reply in concise, helpful English.
-            5. If a proposed trip creation or itinerary modification awaits confirmation, remind the user to tap Confirm Action.
-            6. If TOOL_RESULTS indicates "cached_offline_fallback" or "error" in placesStatus/staysStatus/experiencesStatus/route, inform the user transparently that live data could not be fetched.
+            4. Never claim that assumed defaults listed in TOOL_RESULTS.assumedDefaults were supplied by the user. Present them transparently as editable suggestions.
+            5. If the user wrote in Arabic, reply fluently in natural Arabic. Otherwise reply in concise, helpful English.
+            6. If a proposed trip creation or itinerary modification awaits confirmation, remind the user to review/edit and tap Confirm Action.
+            7. If TOOL_RESULTS.mutationValidationError is non-empty, explain why the itinerary change could not be staged and ask the user for clarification; never claim an edit was applied.
+            8. If TOOL_RESULTS indicates "cached_offline_fallback" or "error" in placesStatus/staysStatus/experiencesStatus/route, inform the user transparently that live data could not be fetched.
             """.trimIndent()
         )
     }
@@ -221,7 +255,7 @@ class AiTravelAssistantRepository(
     private val primarySynthesis by lazy { createSynthesisModel("gemini-4-hydrogen", ThinkingLevel.LOW) }
     private val fallbackSynthesis by lazy { createSynthesisModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
 
-    fun processPrompt(
+    open fun processPrompt(
         userMessage: String,
         activeTrip: Trip?,
         currentLocation: GeoPoint?,
@@ -244,21 +278,42 @@ class AiTravelAssistantRepository(
                 return@flow
             }
 
+            val sanitizedMessage = SecurityValidators.sanitizeUserText(userMessage, maxLength = MAX_PROMPT_LENGTH + 1)
+            if (sanitizedMessage.isBlank()) {
+                emit(AssistantStreamEvent.Failed("Please enter a travel request before contacting the assistant."))
+                return@flow
+            }
+            if (sanitizedMessage.length > MAX_PROMPT_LENGTH) {
+                emit(AssistantStreamEvent.Failed("Prompt exceeds the $MAX_PROMPT_LENGTH-character limit. Please shorten your request."))
+                return@flow
+            }
+
             emit(AssistantStreamEvent.ToolStatus("Analyzing travel intent…"))
 
             val tripContextSummary = buildActiveTripContextJson(activeTrip)
             val plannerPrompt = """
-                USER_REQUEST: $userMessage
+                USER_REQUEST: $sanitizedMessage
                 USER_CURRENCY: $preferredCurrency
                 ACTIVE_TRIP_CONTEXT: $tripContextSummary
             """.trimIndent()
 
+            var plannerExceededLimit = false
             val planJsonStr = runWithFallback(primaryPlanner, fallbackPlanner) { model ->
                 val sb = StringBuilder()
                 model.generateContentStream(plannerPrompt).collect { chunk ->
-                    sb.append(chunk.text.orEmpty())
+                    val piece = chunk.text.orEmpty()
+                    if (sb.length + piece.length > MAX_PLANNER_JSON_CHARS) {
+                        plannerExceededLimit = true
+                    } else {
+                        sb.append(piece)
+                    }
                 }
                 sb.toString()
+            }
+
+            if (plannerExceededLimit) {
+                emit(AssistantStreamEvent.Failed("Assistant planner response exceeded safe size limits. Please refine your request."))
+                return@flow
             }
 
             if (planJsonStr.isBlank()) {
@@ -298,18 +353,28 @@ class AiTravelAssistantRepository(
 
             emit(AssistantStreamEvent.ToolStatus("Synthesizing grounded plan…"))
             val finalPrompt = """
-                USER_REQUEST: $userMessage
+                USER_REQUEST: $sanitizedMessage
                 TOOL_RESULTS: $toolResultsJson
                 Provide a clear, helpful, structured travel response strictly grounded in TOOL_RESULTS.
             """.trimIndent()
 
             val fullReply = runWithFallback(primarySynthesis, fallbackSynthesis) { model ->
                 val sb = StringBuilder()
+                var truncated = false
                 model.generateContentStream(finalPrompt).collect { chunk ->
                     val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        sb.append(delta)
-                        emit(AssistantStreamEvent.StreamingDelta(sb.toString()))
+                    if (!delta.isNullOrEmpty() && !truncated) {
+                        val remaining = MAX_AI_RESPONSE_CHARS - sb.length
+                        if (remaining <= 0) {
+                            truncated = true
+                        } else if (delta.length > remaining) {
+                            sb.append(delta.take(remaining))
+                            sb.append("\n\n[Response truncated at safe length limit.]")
+                            truncated = true
+                        } else {
+                            sb.append(delta)
+                            emit(AssistantStreamEvent.StreamingDelta(sb.toString()))
+                        }
                     }
                 }
                 sb.toString()
@@ -340,22 +405,29 @@ class AiTravelAssistantRepository(
         }
     }
 
-    suspend fun executeConfirmedAction(action: PendingAssistantAction): Result<String> = runCatching {
+    open suspend fun executeConfirmedAction(action: PendingAssistantAction): Result<String> = runCatching {
         when (action) {
             is PendingAssistantAction.CreateTripProposal -> {
+                val cleanName = action.tripName.trim()
+                require(cleanName.isNotBlank()) { "Trip name must not be blank." }
+                require(DateUtils.parseEpochDay(action.startDateIso) != null) { "Invalid start date: ${action.startDateIso}" }
+                require(DateUtils.parseEpochDay(action.endDateIso) != null) { "Invalid end date: ${action.endDateIso}" }
+                require(!DateUtils.isBefore(action.endDateIso, action.startDateIso)) { "End date cannot precede start date." }
+                require(action.budget.isFinite() && action.budget >= 0.0) { "Budget must be finite and non-negative." }
                 val trip = tripRepository.createTrip(
-                    name = action.tripName,
+                    name = cleanName,
                     destinationNames = action.destinations,
                     startDateIso = action.startDateIso,
                     endDateIso = action.endDateIso,
-                    adults = action.adults,
+                    adults = action.adults.coerceAtLeast(1),
                     children = 0,
                     totalBudget = action.budget,
-                    currency = action.currency,
+                    currency = action.currency.trim().ifBlank { "EGP" },
                     preferences = "AI-assisted grounded itinerary",
                     notes = "Created with user confirmation via Travel Assistant"
                 )
                 val days = tripRepository.getDaysSync(trip.id)
+                var addedCount = 0
                 action.plannedItems.forEach { entry ->
                     val targetDay = days.firstOrNull { it.dayNumber == entry.dayNumber } ?: days.firstOrNull()
                     if (targetDay != null) {
@@ -373,16 +445,19 @@ class AiTravelAssistantRepository(
                             currency = action.currency,
                             origin = DataOrigin.AI_SUGGESTION
                         )
+                        addedCount++
                     }
                 }
-                "Created trip '${trip.name}' with ${action.plannedItems.size} itinerary items."
+                "Created trip '${trip.name}' with $addedCount itinerary items."
             }
             is PendingAssistantAction.AddItineraryItemProposal -> {
-                val days = tripRepository.getDaysSync(action.tripId)
-                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber } ?: days.firstOrNull()
-                    ?: error("No days found in active trip")
-                tripRepository.addItineraryItem(
-                    tripId = action.tripId,
+                val trip = tripRepository.getTripByIdSync(action.tripId)
+                    ?: error("Target trip no longer exists.")
+                val days = tripRepository.getDaysSync(trip.id)
+                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber }
+                    ?: error("Day ${action.dayNumber} does not exist in '${trip.name}'.")
+                val added = tripRepository.addItineraryItem(
+                    tripId = trip.id,
                     dayId = targetDay.id,
                     title = action.entry.title,
                     type = action.entry.type,
@@ -394,18 +469,45 @@ class AiTravelAssistantRepository(
                     estimatedCost = action.entry.estimatedCost,
                     origin = DataOrigin.AI_SUGGESTION
                 )
+                val persisted = tripRepository.getItemsSync(trip.id).any { it.id == added.id }
+                check(persisted) { "Itinerary item was not persisted." }
                 "Added '${action.entry.title}' to Day ${targetDay.dayNumber}."
             }
             is PendingAssistantAction.RemoveItineraryItemProposal -> {
-                tripRepository.removeItineraryItem(action.itemId)
-                "Removed item from itinerary."
+                val existing = tripRepository.getItemsSync(action.tripId)
+                    .firstOrNull { it.id == action.itemId }
+                    ?: error("Target itinerary item no longer exists in this trip.")
+                tripRepository.removeItineraryItem(existing.id)
+                val stillPresent = tripRepository.getItemsSync(action.tripId).any { it.id == existing.id }
+                check(!stillPresent) { "Failed to verify itinerary item removal." }
+                "Removed '${existing.title}' from itinerary."
             }
             is PendingAssistantAction.ReorderItineraryProposal -> {
-                val days = tripRepository.getDaysSync(action.tripId)
-                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber } ?: days.firstOrNull()
-                    ?: error("Day not found")
-                tripRepository.moveItemWithinDay(targetDay.id, action.itemId, action.moveEarlier)
-                "Reordered itinerary on Day ${targetDay.dayNumber}."
+                val trip = tripRepository.getTripByIdSync(action.tripId)
+                    ?: error("Target trip no longer exists.")
+                val days = tripRepository.getDaysSync(trip.id)
+                val targetDay = days.firstOrNull { it.dayNumber == action.dayNumber }
+                    ?: error("Day ${action.dayNumber} does not exist in '${trip.name}'.")
+                val beforeOrder = tripRepository.getItemsSync(trip.id)
+                    .filter { it.dayId == targetDay.id }
+                    .sortedBy { it.sortOrder }
+                val beforeIdx = beforeOrder.indexOfFirst { it.id == action.itemId }
+                if (beforeIdx == -1) {
+                    error("Target item does not belong to Day ${targetDay.dayNumber} of '${trip.name}'.")
+                }
+                val expectedIdx = if (action.moveEarlier) beforeIdx - 1 else beforeIdx + 1
+                if (expectedIdx !in beforeOrder.indices) {
+                    val boundary = if (action.moveEarlier) "first" else "last"
+                    error("'${beforeOrder[beforeIdx].title}' is already the $boundary stop on Day ${targetDay.dayNumber}.")
+                }
+                val moved = tripRepository.moveItemWithinDay(targetDay.id, action.itemId, action.moveEarlier)
+                check(moved) { "Could not reorder '${beforeOrder[beforeIdx].title}' on Day ${targetDay.dayNumber}." }
+                val afterOrder = tripRepository.getItemsSync(trip.id)
+                    .filter { it.dayId == targetDay.id }
+                    .sortedBy { it.sortOrder }
+                val afterIdx = afterOrder.indexOfFirst { it.id == action.itemId }
+                check(afterIdx == expectedIdx) { "Itinerary order did not change as expected." }
+                "Moved '${afterOrder[afterIdx].title}' ${if (action.moveEarlier) "earlier" else "later"} on Day ${targetDay.dayNumber}."
             }
         }
     }
@@ -413,6 +515,7 @@ class AiTravelAssistantRepository(
     private suspend fun buildActiveTripContextJson(activeTrip: Trip?): String {
         if (activeTrip == null) return "none"
         val days = tripRepository.getDaysSync(activeTrip.id)
+        val dayNumbersById = days.associate { it.id to it.dayNumber }
         val items = tripRepository.getItemsSync(activeTrip.id)
         return JSONObject().apply {
             put("tripId", activeTrip.id)
@@ -422,9 +525,11 @@ class AiTravelAssistantRepository(
             put("budget", activeTrip.totalBudget)
             put("currency", activeTrip.currency)
             put("daysCount", days.size)
-            put("items", JSONArray(items.take(15).map { item ->
+            put("items", JSONArray(items.take(25).map { item ->
                 JSONObject().apply {
                     put("id", item.id)
+                    put("dayNumber", dayNumbersById[item.dayId] ?: 0)
+                    put("sortOrder", item.sortOrder)
                     put("title", item.title)
                     put("type", item.type.name)
                 }
@@ -432,7 +537,92 @@ class AiTravelAssistantRepository(
         }.toString()
     }
 
-    private suspend fun buildPendingAction(
+    internal data class ActionResolution(
+        val pendingAction: PendingAssistantAction? = null,
+        val validationError: String? = null
+    )
+
+    private sealed interface TargetItemResolution {
+        data class Resolved(val item: ItineraryItem, val day: TripDay) : TargetItemResolution
+        data class Rejected(val reason: String) : TargetItemResolution
+    }
+
+    private fun resolveTargetDay(
+        plan: JSONObject,
+        days: List<TripDay>,
+        tripName: String
+    ): Result<TripDay?> {
+        if (!plan.has("proposedTargetDayNumber") || plan.isNull("proposedTargetDayNumber")) {
+            return Result.success(null)
+        }
+        val dayNum = plan.optInt("proposedTargetDayNumber", -1)
+        if (dayNum < 1) {
+            return Result.failure(IllegalArgumentException("invalid_target_day: Target day must be 1 or greater."))
+        }
+        val matched = days.firstOrNull { it.dayNumber == dayNum }
+            ?: return Result.failure(
+                IllegalArgumentException("invalid_target_day: Day $dayNum does not exist in '$tripName' (valid days: 1..${days.size}).")
+            )
+        return Result.success(matched)
+    }
+
+    private fun resolveUniqueTargetItem(
+        rawTitleHint: String?,
+        tripName: String,
+        days: List<TripDay>,
+        items: List<ItineraryItem>,
+        requestedDay: TripDay?
+    ): TargetItemResolution {
+        val hint = SecurityValidators.sanitizeUserText(rawTitleHint.orEmpty(), 200).trim()
+        if (hint.isBlank()) {
+            return TargetItemResolution.Rejected("missing_target_item: Exact itinerary item title was not specified.")
+        }
+        val candidates = if (requestedDay != null) {
+            items.filter { it.dayId == requestedDay.id }
+        } else {
+            items
+        }
+        if (candidates.isEmpty()) {
+            val scope = if (requestedDay != null) "Day ${requestedDay.dayNumber} of '$tripName'" else "'$tripName'"
+            return TargetItemResolution.Rejected("target_item_not_found: No itinerary items exist in $scope.")
+        }
+
+        val normalizedHint = hint.lowercase()
+        val exactMatches = candidates.filter { it.title.trim().lowercase() == normalizedHint }
+        val resolvedMatches = when {
+            exactMatches.size == 1 -> exactMatches
+            exactMatches.size > 1 -> return TargetItemResolution.Rejected(
+                "ambiguous_target_item: Multiple items are named '$hint' (${exactMatches.joinToString { "'${it.title}'" }}). Please specify which day."
+            )
+            hint.length < MIN_TARGET_HINT_LENGTH -> return TargetItemResolution.Rejected(
+                "ambiguous_target_item: Item reference '$hint' is too short to uniquely identify a stop."
+            )
+            else -> {
+                val partialMatches = candidates.filter { it.title.trim().lowercase().contains(normalizedHint) }
+                when {
+                    partialMatches.isEmpty() -> return TargetItemResolution.Rejected(
+                        "target_item_not_found: No itinerary item matching '$hint' was found."
+                    )
+                    partialMatches.size > 1 -> return TargetItemResolution.Rejected(
+                        "ambiguous_target_item: '$hint' matches multiple items (${partialMatches.joinToString { "'${it.title}'" }}). Please name the exact stop."
+                    )
+                    else -> partialMatches
+                }
+            }
+        }
+
+        val matchedItem = resolvedMatches.single()
+        val itemDay = days.firstOrNull { it.id == matchedItem.dayId }
+            ?: return TargetItemResolution.Rejected("invalid_target_day: Target item '${matchedItem.title}' does not belong to a valid trip day.")
+        if (requestedDay != null && itemDay.id != requestedDay.id) {
+            return TargetItemResolution.Rejected(
+                "wrong_target_day: '${matchedItem.title}' belongs to Day ${itemDay.dayNumber}, not Day ${requestedDay.dayNumber}."
+            )
+        }
+        return TargetItemResolution.Resolved(matchedItem, itemDay)
+    }
+
+    internal suspend fun buildPendingAction(
         plan: JSONObject,
         activeTrip: Trip?,
         destinationQuery: String,
@@ -440,17 +630,49 @@ class AiTravelAssistantRepository(
         stays: List<Accommodation>,
         experiences: List<Experience>,
         places: List<Place>
-    ): PendingAssistantAction? {
+    ): ActionResolution {
         val type = plan.optString("proposedMutationType", "NONE")
         return when (type) {
             "CREATE_TRIP" -> {
-                val days = plan.optInt("proposedDaysCount", 3).coerceIn(1, 14)
-                val start = DateUtils.todayPlusDaysIso(7)
+                val rawDays = if (plan.has("proposedDaysCount") && !plan.isNull("proposedDaysCount")) {
+                    plan.optInt("proposedDaysCount", -1)
+                } else -1
+                val isDaysAssumed = rawDays !in 1..14
+                val days = if (isDaysAssumed) 3 else rawDays
+
+                val rawStart = plan.optString("proposedStartDateIso").trim()
+                val isStartAssumed = rawStart.isBlank() || DateUtils.parseEpochDay(rawStart) == null
+                val start = if (isStartAssumed) DateUtils.todayPlusDaysIso(7) else rawStart
                 val end = DateUtils.addDays(start, days - 1)
-                val tripName = plan.optString("proposedTripName").takeIf { it.isNotBlank() }
-                    ?: "$destinationQuery ${days}-Day Trip"
-                val budget = plan.optDouble("proposedBudget").takeIf { it.isFinite() && it > 0.0 } ?: 20000.0
-                val currency = plan.optString("proposedCurrency").takeIf { it.isNotBlank() } ?: preferredCurrency
+
+                val rawTripName = SecurityValidators.sanitizeUserText(plan.optString("proposedTripName"), 80)
+                val isTripNameAssumed = rawTripName.isBlank()
+                val tripName = if (isTripNameAssumed) "$destinationQuery ${days}-Day Trip" else rawTripName
+
+                val rawBudget = if (plan.has("proposedBudget") && !plan.isNull("proposedBudget")) {
+                    plan.optDouble("proposedBudget", Double.NaN)
+                } else Double.NaN
+                val isBudgetAssumed = !(rawBudget.isFinite() && rawBudget > 0.0)
+                val budget = if (isBudgetAssumed) 20_000.0 else rawBudget
+
+                val rawCurrency = plan.optString("proposedCurrency").trim()
+                val isCurrencyAssumed = rawCurrency.isBlank()
+                val currency = if (isCurrencyAssumed) preferredCurrency else rawCurrency.uppercase()
+
+                val rawAdults = if (plan.has("proposedAdults") && !plan.isNull("proposedAdults")) {
+                    plan.optInt("proposedAdults", -1)
+                } else -1
+                val isAdultsAssumed = rawAdults !in 1..20
+                val adults = if (isAdultsAssumed) 2 else rawAdults
+
+                val assumptions = TripProposalFieldAssumptions(
+                    isTripNameAssumed = isTripNameAssumed,
+                    isStartDateAssumed = isStartAssumed,
+                    isDaysCountAssumed = isDaysAssumed,
+                    isBudgetAssumed = isBudgetAssumed,
+                    isCurrencyAssumed = isCurrencyAssumed,
+                    isAdultsAssumed = isAdultsAssumed
+                )
 
                 val proposedEntries = buildList {
                     stays.firstOrNull()?.let { stay ->
@@ -496,75 +718,144 @@ class AiTravelAssistantRepository(
                         )
                     }
                 }
-                PendingAssistantAction.CreateTripProposal(
-                    summaryTitle = "Create Trip: $tripName",
-                    summaryDetail = "$days days (${start} → ${end}) · Budget: $budget $currency · ${proposedEntries.size} real stops",
-                    tripName = tripName,
-                    destinations = listOf(destinationQuery),
-                    startDateIso = start,
-                    endDateIso = end,
-                    budget = budget,
-                    currency = currency,
-                    adults = 2,
-                    plannedItems = proposedEntries
+                ActionResolution(
+                    pendingAction = PendingAssistantAction.CreateTripProposal(
+                        summaryTitle = "Create Trip: $tripName",
+                        summaryDetail = "$days days ($start → $end) · Budget: $budget $currency · $adults adults · ${proposedEntries.size} real stops",
+                        tripName = tripName,
+                        destinations = listOf(destinationQuery),
+                        startDateIso = start,
+                        endDateIso = end,
+                        budget = budget,
+                        currency = currency,
+                        adults = adults,
+                        plannedItems = proposedEntries,
+                        assumptions = assumptions
+                    )
                 )
             }
             "ADD_ITEM" -> {
-                val trip = activeTrip ?: return null
-                val dayNum = plan.optInt("proposedTargetDayNumber", 1).coerceAtLeast(1)
+                val trip = activeTrip
+                    ?: return ActionResolution(validationError = "no_active_trip: Select or create an active trip first.")
+                val days = tripRepository.getDaysSync(trip.id)
+                val dayResult = resolveTargetDay(plan, days, trip.name)
+                if (dayResult.isFailure) {
+                    return ActionResolution(validationError = dayResult.exceptionOrNull()?.message)
+                }
+                val targetDay = dayResult.getOrNull() ?: days.firstOrNull()
+                    ?: return ActionResolution(validationError = "invalid_target_day: '${trip.name}' has no itinerary days.")
                 val chosenTitle = experiences.firstOrNull()?.title
                     ?: stays.firstOrNull()?.name
                     ?: places.firstOrNull()?.name
-                    ?: plan.optString("proposedTargetItemTitle").takeIf { it.isNotBlank() }
-                    ?: return null
+                    ?: SecurityValidators.sanitizeUserText(plan.optString("proposedTargetItemTitle"), 200).takeIf { it.isNotBlank() }
+                    ?: return ActionResolution(validationError = "missing_target_item: Could not determine which stop to add.")
                 val coord = experiences.firstOrNull()?.coordinates
                     ?: stays.firstOrNull()?.coordinates
                     ?: places.firstOrNull()?.coordinates
-                PendingAssistantAction.AddItineraryItemProposal(
-                    summaryTitle = "Add to Day $dayNum of '${trip.name}'",
-                    summaryDetail = chosenTitle,
-                    tripId = trip.id,
-                    dayNumber = dayNum,
-                    entry = ProposedItineraryEntry(
-                        dayNumber = dayNum,
-                        title = chosenTitle,
-                        type = if (experiences.isNotEmpty()) ItineraryItemType.EXCURSION else ItineraryItemType.ACTIVITY,
-                        startTimeMinutes = 10 * 60,
-                        latitude = coord?.latitude,
-                        longitude = coord?.longitude,
-                        notes = "Added via Travel Assistant",
-                        estimatedCost = null
+                ActionResolution(
+                    pendingAction = PendingAssistantAction.AddItineraryItemProposal(
+                        summaryTitle = "Add to Day ${targetDay.dayNumber} of '${trip.name}'",
+                        summaryDetail = chosenTitle,
+                        tripId = trip.id,
+                        dayNumber = targetDay.dayNumber,
+                        entry = ProposedItineraryEntry(
+                            dayNumber = targetDay.dayNumber,
+                            title = chosenTitle,
+                            type = if (experiences.isNotEmpty()) ItineraryItemType.EXCURSION else ItineraryItemType.ACTIVITY,
+                            startTimeMinutes = 10 * 60,
+                            latitude = coord?.latitude,
+                            longitude = coord?.longitude,
+                            notes = "Added via Travel Assistant",
+                            estimatedCost = null
+                        )
                     )
                 )
             }
             "REMOVE_ITEM" -> {
-                val trip = activeTrip ?: return null
-                val targetHint = plan.optString("proposedTargetItemTitle").lowercase()
+                val trip = activeTrip
+                    ?: return ActionResolution(validationError = "no_active_trip: Select an active trip before removing an item.")
+                val days = tripRepository.getDaysSync(trip.id)
                 val items = tripRepository.getItemsSync(trip.id)
-                val match = items.firstOrNull { it.title.lowercase().contains(targetHint) } ?: items.lastOrNull() ?: return null
-                PendingAssistantAction.RemoveItineraryItemProposal(
-                    summaryTitle = "Remove '${match.title}' from '${trip.name}'",
-                    summaryDetail = "This will remove the scheduled item from your itinerary.",
-                    tripId = trip.id,
-                    itemId = match.id
-                )
+                val dayResult = resolveTargetDay(plan, days, trip.name)
+                if (dayResult.isFailure) {
+                    return ActionResolution(validationError = dayResult.exceptionOrNull()?.message)
+                }
+                when (val resolution = resolveUniqueTargetItem(
+                    rawTitleHint = plan.optString("proposedTargetItemTitle"),
+                    tripName = trip.name,
+                    days = days,
+                    items = items,
+                    requestedDay = dayResult.getOrNull()
+                )) {
+                    is TargetItemResolution.Rejected -> ActionResolution(validationError = resolution.reason)
+                    is TargetItemResolution.Resolved -> ActionResolution(
+                        pendingAction = PendingAssistantAction.RemoveItineraryItemProposal(
+                            summaryTitle = "Remove '${resolution.item.title}' from '${trip.name}' (Day ${resolution.day.dayNumber})",
+                            summaryDetail = "Removes '${resolution.item.title}' from Day ${resolution.day.dayNumber} of your itinerary.",
+                            tripId = trip.id,
+                            itemId = resolution.item.id
+                        )
+                    )
+                }
             }
             "REORDER_ITEM" -> {
-                val trip = activeTrip ?: return null
-                val targetHint = plan.optString("proposedTargetItemTitle").lowercase()
+                val trip = activeTrip
+                    ?: return ActionResolution(validationError = "no_active_trip: Select an active trip before reordering items.")
+                val days = tripRepository.getDaysSync(trip.id)
                 val items = tripRepository.getItemsSync(trip.id)
-                val match = items.firstOrNull { it.title.lowercase().contains(targetHint) } ?: items.firstOrNull() ?: return null
-                val dayNum = plan.optInt("proposedTargetDayNumber", 1).coerceAtLeast(1)
-                PendingAssistantAction.ReorderItineraryProposal(
-                    summaryTitle = "Reorder '${match.title}'",
-                    summaryDetail = "Adjust schedule order on Day $dayNum of '${trip.name}'.",
-                    tripId = trip.id,
-                    dayNumber = dayNum,
-                    itemId = match.id,
-                    moveEarlier = true
-                )
+                val dayResult = resolveTargetDay(plan, days, trip.name)
+                if (dayResult.isFailure) {
+                    return ActionResolution(validationError = dayResult.exceptionOrNull()?.message)
+                }
+                val direction = plan.optString("proposedMoveDirection").trim().uppercase()
+                val moveEarlier = when (direction) {
+                    "EARLIER" -> true
+                    "LATER" -> false
+                    else -> return ActionResolution(
+                        validationError = "missing_reorder_direction: Specify whether to move the stop EARLIER or LATER."
+                    )
+                }
+                when (val resolution = resolveUniqueTargetItem(
+                    rawTitleHint = plan.optString("proposedTargetItemTitle"),
+                    tripName = trip.name,
+                    days = days,
+                    items = items,
+                    requestedDay = dayResult.getOrNull()
+                )) {
+                    is TargetItemResolution.Rejected -> ActionResolution(validationError = resolution.reason)
+                    is TargetItemResolution.Resolved -> {
+                        val dayItems = items.filter { it.dayId == resolution.day.id }.sortedBy { it.sortOrder }
+                        val idx = dayItems.indexOfFirst { it.id == resolution.item.id }
+                        if (dayItems.size < 2) {
+                            return ActionResolution(
+                                validationError = "cannot_reorder_single_item: Day ${resolution.day.dayNumber} only has one item."
+                            )
+                        }
+                        if (moveEarlier && idx == 0) {
+                            return ActionResolution(
+                                validationError = "already_at_start: '${resolution.item.title}' is already the first stop on Day ${resolution.day.dayNumber}."
+                            )
+                        }
+                        if (!moveEarlier && idx == dayItems.lastIndex) {
+                            return ActionResolution(
+                                validationError = "already_at_end: '${resolution.item.title}' is already the last stop on Day ${resolution.day.dayNumber}."
+                            )
+                        }
+                        val dirLabel = if (moveEarlier) "earlier" else "later"
+                        ActionResolution(
+                            pendingAction = PendingAssistantAction.ReorderItineraryProposal(
+                                summaryTitle = "Move '${resolution.item.title}' $dirLabel",
+                                summaryDetail = "Adjust schedule order on Day ${resolution.day.dayNumber} of '${trip.name}' ($dirLabel).",
+                                tripId = trip.id,
+                                dayNumber = resolution.day.dayNumber,
+                                itemId = resolution.item.id,
+                                moveEarlier = moveEarlier
+                            )
+                        )
+                    }
+                }
             }
-            else -> null
+            else -> ActionResolution()
         }
     }
 
@@ -773,7 +1064,7 @@ class AiTravelAssistantRepository(
             }
         }
 
-        val pendingAction = buildPendingAction(
+        val actionResolution = buildPendingAction(
             plan = plan,
             activeTrip = activeTrip,
             destinationQuery = destinationQuery,
@@ -782,6 +1073,19 @@ class AiTravelAssistantRepository(
             experiences = foundExperiences,
             places = foundPlaces
         )
+        val pendingAction = actionResolution.pendingAction
+
+        val assumedDefaultsList = buildList {
+            if (pendingAction is PendingAssistantAction.CreateTripProposal) {
+                val a = pendingAction.assumptions
+                if (a.isTripNameAssumed) add("tripName")
+                if (a.isStartDateAssumed) add("startDate (${pendingAction.startDateIso})")
+                if (a.isDaysCountAssumed) add("daysCount")
+                if (a.isBudgetAssumed) add("budget (${pendingAction.budget})")
+                if (a.isCurrencyAssumed) add("currency (${pendingAction.currency})")
+                if (a.isAdultsAssumed) add("adults (${pendingAction.adults})")
+            }
+        }
 
         val toolResultsJson = JSONObject().apply {
             put("destination", destinationQuery)
@@ -816,6 +1120,8 @@ class AiTravelAssistantRepository(
             put("route", routeSummaryText)
             put("activeTripSummary", tripSummaryPayload)
             put("awaitingUserConfirmation", pendingAction?.summaryTitle ?: "none")
+            put("assumedDefaults", JSONArray(assumedDefaultsList))
+            put("mutationValidationError", actionResolution.validationError ?: "")
         }
 
         return ToolDispatchOutput(

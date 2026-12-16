@@ -1,0 +1,179 @@
+name: Android Signed Release Build (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_format:
+        description: "Release output format to build after signing verification"
+        required: true
+        default: "aab_and_apk"
+        type: choice
+        options:
+          - aab_and_apk
+          - aab
+          - apk
+
+permissions:
+  contents: read
+
+jobs:
+  build-signed-release:
+    name: Verified Signed Release Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Fail closed if required owner release secrets are absent
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set +x
+          missing=0
+          for var_name in FIREBASE_GOOGLE_SERVICES_JSON_BASE64 RELEASE_KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "ERROR: Required owner secret '$var_name' is missing. Production release build cannot proceed without genuine signing and Firebase credentials." >&2
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'
+
+      - name: Provision and validate Firebase configuration
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          set +x
+          mkdir -p app
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          import sys
+
+          EXPECTED_PROJECT_ID = "gen-lang-client-0012315062"
+          EXPECTED_PROJECT_NUMBER = "138743188778"
+          EXPECTED_PACKAGE_NAME = "com.aistudio.whataroundme.kmtwqa"
+          EXPECTED_APP_ID = "1:138743188778:android:3453c9641a96efc7c22253"
+
+          raw_b64 = re.sub(r"\s+", "", os.environ["FIREBASE_GOOGLE_SERVICES_JSON_BASE64"])
+          decoded = base64.b64decode(raw_b64, validate=True)
+          data = json.loads(decoded.decode("utf-8"))
+
+          project_info = data.get("project_info") or {}
+          if project_info.get("project_id") != EXPECTED_PROJECT_ID or str(project_info.get("project_number") or "") != EXPECTED_PROJECT_NUMBER:
+              print("ERROR: Firebase project identity mismatch.", file=sys.stderr)
+              sys.exit(1)
+
+          matched = False
+          for client in data.get("client") or []:
+              cinfo = (client or {}).get("client_info") or {}
+              pkg = (cinfo.get("android_client_info") or {}).get("package_name")
+              if pkg == EXPECTED_PACKAGE_NAME and cinfo.get("mobilesdk_app_id") == EXPECTED_APP_ID:
+                  matched = True
+                  break
+          if not matched:
+              print("ERROR: Firebase Android client mismatch for com.aistudio.whataroundme.kmtwqa.", file=sys.stderr)
+              sys.exit(1)
+
+          with open("app/google-services.json", "wb") as handle:
+              handle.write(decoded)
+          print("Verified release Firebase configuration.")
+          PY
+
+      - name: Provision owner upload keystore outside repository workspace
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set +x
+          keystore_file="${RUNNER_TEMP}/release-upload-key.jks"
+          python3 - <<'PY'
+          import base64, os, re
+          raw = re.sub(r"\s+", "", os.environ["RELEASE_KEYSTORE_BASE64"])
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "release-upload-key.jks"), "wb") as f:
+              f.write(base64.b64decode(raw, validate=True))
+          PY
+          chmod 600 "$keystore_file"
+          keytool -list -keystore "$keystore_file" -storepass "$STORE_PASSWORD" -alias upload >/dev/null
+          echo "KEYSTORE_PATH=$keystore_file" >> "$GITHUB_ENV"
+          echo "Verified upload keystore and 'upload' alias outside repository tree."
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+
+      - name: Run unit tests and Lint before release build
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --stacktrace
+
+      - name: Build signed release artifacts
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          format="${{ github.event.inputs.artifact_format }}"
+          if [ "$format" = "aab" ]; then
+            ./gradlew :app:bundleRelease --stacktrace
+          elif [ "$format" = "apk" ]; then
+            ./gradlew :app:assembleRelease --stacktrace
+          else
+            ./gradlew :app:bundleRelease :app:assembleRelease --stacktrace
+          fi
+
+      - name: Verify APK signature when APK was built
+        if: github.event.inputs.artifact_format != 'aab'
+        run: |
+          apksigner_bin="$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$apksigner_bin" verify --print-certs app/build/outputs/apk/release/*.apk
+
+      - name: Clean up sensitive release files
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/release-upload-key.jks" app/google-services.json
+
+      - name: Upload signed release bundle and mapping
+        if: success() && github.event.inputs.artifact_format != 'apk'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-release-bundle-signed
+          path: |
+            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/mapping/release/mapping.txt
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload signed release APK and mapping
+        if: success() && github.event.inputs.artifact_format != 'aab'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-release-apk-signed
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/mapping/release/mapping.txt
+          retention-days: 14
+          if-no-files-found: error

@@ -357,7 +357,12 @@ private class AppViewModelFactory(private val container: AppContainer) : ViewMod
             modelClass.isAssignableFrom(TripPlannerViewModel::class.java) ->
                 TripPlannerViewModel(container.tripRepository, container.bookingRepository, container.routingProvider) as T
             modelClass.isAssignableFrom(TravelAssistantViewModel::class.java) ->
-                TravelAssistantViewModel(container.aiAssistantRepository, container.tripRepository, container.locationTracker) as T
+                TravelAssistantViewModel(
+                    container.aiAssistantRepository,
+                    container.tripRepository,
+                    container.locationTracker,
+                    container.preferencesRepository
+                ) as T
             modelClass.isAssignableFrom(ProfileViewModel::class.java) ->
                 ProfileViewModel(container.preferencesRepository, container.placeRepository, container.providerStatusCatalog) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

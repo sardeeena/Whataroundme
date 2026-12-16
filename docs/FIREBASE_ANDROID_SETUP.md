@@ -20,10 +20,11 @@
 
 - **Local Development Setup**: Place the downloaded Firebase Android client file at `app/google-services.json` (present in the AI Studio workspace) alongside `app/src/main/res/values/firebase_applet_config.xml`.
 - **Public GitHub Repository Policy**: Keep `app/google-services.json` untracked in the public GitHub repository. **Never** commit service-account keys, private signing keystores, `.env` files, or App Check debug tokens to version control.
-- **GitHub Actions CI Setup**:
+- **GitHub Actions CI & Release Setup**:
   - Store the base64-encoded contents of `app/google-services.json` in the repository secret `FIREBASE_GOOGLE_SERVICES_JSON_BASE64`.
   - `.github/workflows/android-ci.yml` reads `FIREBASE_GOOGLE_SERVICES_JSON_BASE64` via an environment variable, validates JSON syntax, `project_id` (`gen-lang-client-0012315062`), `project_number` (`138743188778`), Android `package_name` (`com.aistudio.whataroundme.kmtwqa`), and `mobilesdk_app_id` (`1:138743188778:android:3453c9641a96efc7c22253`) without logging secrets or API keys, runs release Google Services & R8 verification, and removes the generated file at job end.
   - **When the secret is missing**: Ordinary debug CI (`testDebugUnitTest`, `lintDebug`, `assembleDebug`, `compileDebugAndroidTestKotlin`) continues using the supported debug-only configuration (`MissingGoogleServicesStrategy.WARN`), and Firebase-backed release verification (`:app:processReleaseGoogleServices`, `:app:minifyReleaseWithR8`) is explicitly reported as skipped/blocked.
+  - **Manual Signed Release Workflow (`.github/workflows/android-release.yml`)**: Requires `FIREBASE_GOOGLE_SERVICES_JSON_BASE64`, `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD`, and fails closed if any secret is absent.
 
 ---
 

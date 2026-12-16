@@ -3,12 +3,12 @@
 ## Execution Environment
 
 - **Build & Shrinker Verification**: `:app:assembleDebug`, `:app:processReleaseGoogleServices`, `:app:minifyReleaseWithR8`, and `compile_applet` — **PASSED**.
-- **Automated JVM/Robolectric Suite**: `:app:testDebugUnitTest` (JVM + Robolectric `4.16.1` at `@Config(sdk = [36])` with container env `GRADLE_USER_HOME=/root/.gradle JAVA_TOOL_OPTIONS="-Duser.home=/home/appuser"` pointing Robolectric's local artifact resolver to `/home/appuser/.m2`) — **PASSED (`51` tests, `0` failures, `0` errors, `0` skipped)**.
+- **Automated JVM/Robolectric Suite**: `:app:testDebugUnitTest` (JVM + Robolectric `4.16.1` at `@Config(sdk = [36])` with container env `GRADLE_USER_HOME=/root/.gradle JAVA_TOOL_OPTIONS="-Duser.home=/home/appuser"` pointing Robolectric's local artifact resolver to `/home/appuser/.m2`) — **PASSED (`57` tests, `0` failures, `0` errors, `0` skipped)**.
 - **Android Lint**: `./gradlew :app:lintDebug` — **PASSED (`0` errors)**.
 - **Instrumentation Suite (`androidTest`)**: `./gradlew :app:compileDebugAndroidTestKotlin` — **PASSED (compiled cleanly)**; runtime execution **NOT EXECUTED** (no Android emulator or ADB runtime available in container).
 - **GitHub Actions Remote Run**: **NOT EXECUTED FROM CONTAINER** (runs on GitHub after owner manually exports and pushes files).
 
-## Executed Automated Tests (`51` Passing in `:app:testDebugUnitTest`)
+## Executed Automated Tests (`57` Passing in `:app:testDebugUnitTest`)
 
 ### 1. Pure JVM Unit Tests (`UnitTests.kt` — 10 tests + `ExampleUnitTest.kt` — 1 test)
 - `SearchNormalizer`: Arabic diacritics/hamza/taa-marbuta normalization, Arabic/English/transliteration category & destination mapping.
@@ -45,6 +45,13 @@
 - `ExploreViewModel` enforcing `allowForegroundLocation = false` from `PreferencesRepository` cleanly without querying GPS.
 - `TripDetailScreen` 5-tab layout, Edit Trip dialog, full Note & Companion add/edit/cancel/blank-validation/delete CUJ (verifying ID & trip ownership preservation), Arabic RTL localization of edit controls, and destructive delete confirmation gating.
 
+### 5. M8.5 Production Readiness, Privacy & Safety Tests (`M85ProductionReadinessTest.kt` — 6 tests)
+- `TravelAssistantViewModel` skipping `ForegroundLocationProvider` permission/location calls completely when `allowForegroundLocation` is `false`, and enforcing runtime permission gating before passing coordinates when `true`.
+- `AiTravelAssistantRepository` itinerary action safety: rejecting empty, unknown, ambiguous (multi-match), invalid-day, boundary-no-op, and cross-trip mutations without mutating Room; verifying bidirectional `EARLIER` / `LATER` reorders and day-scoped removal + post-mutation checks.
+- Prompt controls: rejecting blank/whitespace and >`1,000`-character prompts in English & Arabic and throttling immediate duplicate submissions within `PROMPT_COOLDOWN_MS = 2,000L` with zero AI invocations, plus repository-level input rejection.
+- `CreateTripProposal` field-level `TripProposalFieldAssumptions` tracking, Compose UI assumption notice rendering, **Edit Details** dialog editing/validation, and persistence of edited values upon **Confirm Action**.
+- `ProfileScreen` bilingual English (LTR) and Arabic (RTL) in-app **Privacy Policy & Data Handling** dialog opening, display, and closing.
+
 ## Compiled On-Device Instrumentation Tests (`ExampleInstrumentedTest.kt` — Compiled Only)
 
 - **Location**: `app/src/androidTest/java/com/example/ExampleInstrumentedTest.kt` (`appPackage = "com.aistudio.whataroundme.kmtwqa"`).
@@ -55,4 +62,4 @@
 
 - Live network integration against public Photon, Overpass, Nominatim, OSRM, OpenFreeMap vector tiles, and live Firebase AI Logic endpoints.
 - Live partner reservation APIs (blocked pending commercial partner credentials).
-- Physical-device cold start timing, backup/restore flows, and native OpenGL MapLibre rendering (see `docs/OWNER_DEVICE_VERIFICATION.md`).
+- Physical-device cold start timing, backup/restore flows, signed release `.aab`/`.apk` verification, and native OpenGL MapLibre rendering (see `docs/OWNER_DEVICE_VERIFICATION.md`).

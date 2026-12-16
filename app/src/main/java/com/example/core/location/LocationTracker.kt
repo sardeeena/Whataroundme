@@ -13,9 +13,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
-class LocationTracker(private val context: Context) {
+interface ForegroundLocationProvider {
+    fun hasLocationPermission(): Boolean
+    suspend fun getCurrentLocation(): GeoPoint?
+}
 
-    fun hasLocationPermission(): Boolean {
+class LocationTracker(private val context: Context) : ForegroundLocationProvider {
+
+    override fun hasLocationPermission(): Boolean {
         val coarse = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_COARSE_LOCATION
@@ -32,7 +37,7 @@ class LocationTracker(private val context: Context) {
      * Returns null gracefully when permission is declined or location services are unavailable.
      */
     @SuppressLint("MissingPermission")
-    suspend fun getCurrentLocation(): GeoPoint? {
+    override suspend fun getCurrentLocation(): GeoPoint? {
         if (!hasLocationPermission()) return null
 
         val client = runCatching {
